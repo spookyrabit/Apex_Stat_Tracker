@@ -1,6 +1,6 @@
 # File reference
 
-Apex Stat Tracker: Python scripts that record Apex Legends stats from an OBS capture card and write them into LibreOffice .ods workbooks. Run with `.venv/bin/python`. Window: `Control_Panel.py`. Background capture: `Stat_Capture.py` (started by `restart_capture.sh` as a systemd user service). Ports: none listened on; Stat_Capture connects to OBS WebSocket `localhost:4455` (`Stat_Capture.py`).
+Apex Stat Tracker: Python scripts that record Apex Legends stats from an OBS capture card and write them into LibreOffice .ods workbooks. Run with `.venv/bin/python`. Window: `Control_Panel.py`. Background capture: `Stat_Capture.py` (a systemd user service, started at login or by `restart_capture.sh`). Ports: none listened on; Stat_Capture connects to OBS WebSocket `localhost:4455` (`Stat_Capture.py`).
 Tests: `python3 tests/run_all.py`. Tests → TEST_REFERENCE.md
 
 ## Find by feature
@@ -40,7 +40,7 @@ Tests: `python3 tests/run_all.py`. Tests → TEST_REFERENCE.md
 | Seasons.py | Season of a match and its workbook (`SEASON_STARTS`) |
 | Past_Seasons.py | Google Sheets exports (Past_Seasons/*.xlsx) → Past_Seasons/past_games.csv |
 | Control_Panel.py | The Tk window: stats tabs, Maps tab, capture controls |
-| restart_capture.sh | (Re)starts the capture as the apex-stat-capture systemd user service |
+| restart_capture.sh | (Re)starts the capture as the apex-stat-capture systemd user service; `--install` writes + enables its login unit (`--print-unit` shows it) |
 
 ## Data folders
 | Folder | What it holds |

@@ -1,10 +1,52 @@
 #!/usr/bin/env bash
-# (Re)start the background capture as a systemd user service.
+# (Re)start the background capture as a systemd user service (apex-stat-capture, a persistent unit that also
+# starts by itself at login).
 #   ./restart_capture.sh            restart now
 #   ./restart_capture.sh --after-match   restart once the current match has been written to the workbook
+#   ./restart_capture.sh --install  write + enable the unit (starts at every login; doesn't start it now)
+#   ./restart_capture.sh --print-unit    show the unit file this would write
 cd "$(dirname "$0")"
 D=$(pwd)
 LOG="$D/Captures/capture.log"
+UNIT=apex-stat-capture
+UNIT_FILE="$HOME/.config/systemd/user/$UNIT.service"
+
+# The unit runs the same python and appends to the same log as the old systemd-run did. A transient and a persistent
+# unit of one name clash, so this unit is the only way the capture is started. OBS needn't be up yet: Stat_Capture
+# waits for it (connect_obs retries every 10 s). RestartSec keeps a crash loop from hitting systemd's start limit.
+unit_text() {
+    cat <<UNIT_END
+[Unit]
+Description=Apex Stat Tracker capture (Stat_Capture.py; waits for OBS)
+
+[Service]
+WorkingDirectory=$D
+ExecStart="$D/.venv/bin/python" "$D/Stat_Capture.py"
+Restart=on-failure
+RestartSec=5
+StandardOutput=append:$LOG
+StandardError=append:$LOG
+
+[Install]
+WantedBy=default.target
+UNIT_END
+}
+
+install_unit() {
+    if [ ! -x "$D/.venv/bin/python" ]; then
+        echo "No $D/.venv/bin/python: run this in the project folder (not a git worktree)" >&2
+        exit 1
+    fi
+    mkdir -p "$(dirname "$UNIT_FILE")" "$D/Captures"
+    unit_text > "$UNIT_FILE"
+    systemctl --user daemon-reload
+    systemctl --user enable "$UNIT"
+}
+
+case "$1" in
+    --print-unit) unit_text; exit 0 ;;
+    --install) install_unit; exit 0 ;;
+esac
 
 if [ "$1" = "--after-match" ]; then
     # The newest match's own line: every read (the 20 min clean-ups too) prints "not added" for matches left to type
@@ -28,8 +70,8 @@ if [ "$1" = "--after-match" ]; then
     until between_matches; do sleep 10; done
 fi
 
-systemctl --user stop apex-stat-capture 2>/dev/null
-# A unit that crashed on the way out stays "failed" and blocks starting a new one with the same name
-systemctl --user reset-failed apex-stat-capture 2>/dev/null
-systemd-run --user --unit=apex-stat-capture --working-directory="$D" -p Restart=on-failure \
-    -p StandardOutput=append:"$LOG" -p StandardError=append:"$LOG" "$D/.venv/bin/python" "$D/Stat_Capture.py"
+[ -f "$UNIT_FILE" ] || install_unit
+systemctl --user stop "$UNIT" 2>/dev/null
+# A unit that crashed on the way out stays "failed" (or hit the start limit): clear that before starting it again
+systemctl --user reset-failed "$UNIT" 2>/dev/null
+systemctl --user restart "$UNIT"
