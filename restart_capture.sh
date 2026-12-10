@@ -10,8 +10,11 @@ if [ "$1" = "--after-match" ]; then
     # The newest match's own line: every read (the 20 min clean-ups too) prints "not added" for matches left to type
     # in by hand, and a match is often read once the next has begun - that restarted mid-match (2026-11-03 23:07)
     MATCH=$(ls -d "$D"/Captures/20*/ 2>/dev/null | sort | tail -1 | xargs -r basename)
-    if ! grep -qE "  $MATCH: (added|not added)" "$LOG"; then
-        tail -n0 -F "$LOG" | grep -m1 -E "  $MATCH: (added|not added)|is open in Calc" >/dev/null
+    # What Sheet_Write.write_pending prints for a match; "not tracked" is a Mixtape game (Control / Gun Run / Team
+    # Deathmatch), which never gets written - waiting for "added" after one never ended (2026-12-08 Gun Run)
+    DONE="(added|not added|not tracked)"
+    if ! grep -qE "  $MATCH: $DONE" "$LOG"; then
+        tail -n0 -F "$LOG" | grep -m1 -E "  $MATCH: $DONE|is open in Calc" >/dev/null
         sleep 5
     fi
     # ...and not in the middle of the next one: that match can be written minutes into the next (2026-11-04 00:59, a

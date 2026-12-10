@@ -179,7 +179,10 @@ def write_pending(all_stats):
             continue
         from Extract_Stats import tracked
         if not tracked(stats):
-            continue                               # Mixtape (Control / Gun Run / Team Deathmatch): never added
+            # Mixtape (Control / Gun Run / Team Deathmatch): never added. The line is what `restart_capture.sh
+            # --after-match` waits for (its DONE pattern)
+            print(f"  {stats['match']}: not tracked, not a battle royale game")
+            continue
         job = match_job(stats)
         if job is None:
             print(f"  {stats['match']}: not added, no placement - type it in by hand")
