@@ -48,6 +48,10 @@ MACRO_SOURCE = HERE / "Calc_Macro.py"
 PROFILE = CAPTURES_FOLDER / ".libreoffice_profile"
 MACRO_NAME = "apex_stats.py"
 JOB_TIMEOUT = 300              # seconds
+# A Calc lock file (.~lock.<book>#) is stale, a leftover of a crashed or killed Calc, when no LibreOffice process
+# is running and it is older than this
+STALE_LOCK_AGE = 600           # seconds
+CALC_PROCESSES = ("soffice", "soffice.bin", "oosplash")   # process names (/proc/<pid>/comm) of a running LibreOffice
 
 KEEP_SHEETS = ["Past Games", "Ranked RP Info", "Ring Info", "Legend Classes", "Gun Data", "Worlds Edge",
                "E-District", "Olympus", "Storm Point", "Broken Moon", "Kings Canyon", "Copy of Map"]
@@ -86,6 +90,37 @@ def install_macro():
 def lock_file(path):
     return path.parent / f".~lock.{path.name}#"
 
+def calc_running():
+    """Names of every running process (a fake list stands in for it in the tests)."""
+    names = []
+    for comm in Path("/proc").glob("[0-9]*/comm"):
+        try:
+            names.append(comm.read_text().strip())
+        except OSError:
+            pass                                    # the process ended meanwhile
+    return names
+
+def stale_lock(lock, running=None, now=None):
+    """True when `lock` (an existing lock file) was left behind by a crashed or killed Calc: no LibreOffice
+    process is running (`running`: process names, default the real ones) and the lock is STALE_LOCK_AGE old."""
+    if any(name in CALC_PROCESSES for name in (calc_running() if running is None else running)):
+        return False
+    age = (time.time() if now is None else now) - lock.stat().st_mtime
+    return age >= STALE_LOCK_AGE
+
+def open_in_calc(book, running=None, now=None):
+    """The workbook is open in Calc: its lock file exists. A stale lock (see stale_lock) doesn't count: it is
+    logged and removed, so a crashed Calc never blocks the writes for good."""
+    lock = lock_file(book)
+    try:
+        if not stale_lock(lock, running, now):
+            return True
+        print(f"  {lock.name}: stale lock (no LibreOffice running, {STALE_LOCK_AGE // 60}+ min old), removed")
+        lock.unlink(missing_ok=True)
+    except FileNotFoundError:                       # no lock (or Calc just closed it)
+        pass
+    return False
+
 def workbook_of(match):
     """The workbook a match (Captures folder name) belongs in: its season's."""
     return Seasons.workbook(Seasons.season_of_match(match))
@@ -98,7 +133,7 @@ def by_workbook(items, match=lambda item: item["match"]):
     return out
 
 def check_closed(books):
-    open_ones = [b.name for b in books if lock_file(b).exists()]
+    open_ones = [b.name for b in books if open_in_calc(b)]
     if open_ones:
         sys.exit(f"Close {', '.join(open_ones)} in Calc first")
 
@@ -106,7 +141,7 @@ def pending_ready():
     """Matches are waiting and none of the workbooks they wait for is open in Calc any more."""
     if not PENDING_FLAG.exists():
         return False
-    return not any(lock_file(HERE / name).exists() for name in PENDING_FLAG.read_text().splitlines() if name)
+    return not any(open_in_calc(HERE / name) for name in PENDING_FLAG.read_text().splitlines() if name)
 
 def run_job(job):
     """Hand a job to the macro in a headless LibreOffice and wait for its result."""
@@ -195,7 +230,7 @@ def write_pending(all_stats):
         if not book.exists():
             print(f"  No {book.name}: {len(matches)} match(es) not added")
             continue
-        if lock_file(book).exists():
+        if open_in_calc(book):
             print(f"  {book.name} is open in Calc; {len(matches)} match(es) will be added when it's closed")
             waiting.append(book.name)
             continue

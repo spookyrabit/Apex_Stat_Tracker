@@ -49,6 +49,7 @@ import Match_Map
 import Movement
 import Screen_Notes
 import Seasons
+import Sheet_Write
 
 # ---------------------------
 # CONFIGURATION
@@ -1194,7 +1195,7 @@ class LegendDialog(tk.Toplevel):
             self.destroy()
             return
         book = Seasons.workbook(Seasons.season_of_match(self.match))
-        if (HERE / f".~lock.{book.name}#").exists():
+        if Sheet_Write.open_in_calc(book):
             messagebox.showinfo("Workbook open", f"Close {book.name} in Calc first, then Save again.", parent=self)
             return
         if chosen:
