@@ -1456,11 +1456,17 @@ def keep_whole(folder, stats):
     print(f"  {folder.name}: kept whole, every screenshot - {name}'s full game (#{placement})")
     return True
 
+def cleanable(stats):
+    """Is this match read and over, so its screenshots can go? A tracked one once its map position is worked out
+    (`location`); a Mixtape one (Control / Gun Run / Team Deathmatch: not tracked, never gets a `location`) as soon
+    as it's finished - before, its 30-45 MB of screenshots stayed for good."""
+    return bool(stats.get("finished") and (stats.get("location") or not tracked(stats)))
+
 def clean_up(folder, stats, min_age=KEEP_FOR_MINUTES):
     """Once a match has been read (at least `min_age` minutes ago), keep only what's needed (the stats, the
     timeline, the map picture / SVG / trails and one copy of the summary screen) and delete the rest of the
     screenshots - unless it's its map's full game (keep_whole)."""
-    if KEEP_SCREENSHOTS or not stats.get("finished") or not stats.get("location") or (folder / ".cleaned").exists():
+    if KEEP_SCREENSHOTS or not cleanable(stats) or (folder / ".cleaned").exists():
         return
     if time.time() - (folder / "stats.json").stat().st_mtime < min_age * 60:
         return
@@ -1536,7 +1542,7 @@ def work_due():
                 or time.time() - out.stat().st_mtime < KEEP_FOR_MINUTES * 60:
             continue
         stats = json.loads(out.read_text())
-        if stats.get("finished") and stats.get("location"):
+        if cleanable(stats):
             return f"clean up {folder.name}"
     return None
 
