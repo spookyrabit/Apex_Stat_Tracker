@@ -1,6 +1,6 @@
 # Test reference
 
-Runner: `tests/run_all.py` (the one runner). `python3 tests/run_all.py` prints "X Tests Pass X Fail" and failed names; `python3 tests/run_all.py <part>` shows one test's full output; log in tests/last_run.log. Each test is `tests/NN_name.test.py`, a script: exit 0 = pass. Shared helper `tests/_helpers.py` (`need_cv2`: re-runs a test under the .venv python when this python has no cv2).
+Runner: `tests/run_all.py` (the one runner). `python3 tests/run_all.py` prints "X Tests Pass X Fail" and failed names; `python3 tests/run_all.py <part>` shows one test's full output; log in tests/last_run.log. Each test is `tests/NN_name.test.py`, a script: exit 0 = pass. Shared helper `tests/_helpers.py` (`need_cv2`: re-runs a test under the .venv python when this python has no cv2; `captures_folder` / `kept_matches`: the real kept data in Captures/, the main folder's when run from a worktree).
 
 | Test | What it checks |
 |---|---|
@@ -13,3 +13,5 @@ Runner: `tests/run_all.py` (the one runner). `python3 tests/run_all.py` prints "
 | 07_untracked_cleanup.test.py | `Extract_Stats.clean_up` / `work_due` clean a finished Mixtape (untracked, no `location`) match; fresh or unfinished ones stay |
 | 08_capture_banner.test.py | `Control_Panel` capture banner: `waiting_for_obs` log parsing (markers = what Stat_Capture.py prints), `capture_problem` per service state, `log_tail`, `CaptureWatch.look` |
 | 09_stale_lock.test.py | `Sheet_Write.open_in_calc` / `stale_lock`: a Calc lock with no soffice running and older than `STALE_LOCK_AGE` is removed and doesn't block (`check_closed`, `pending_ready`); a fresh lock or a running soffice still does |
+| 10_build_rows_real.test.py | `Extract_Stats.build_rows` on the newest 30 real `Captures/*/stats.json`: row length = `SHEET_HEADER`, every `Sheet_Write.GAME_CELLS` index inside it (and = its column letter's number), squad rows have every `SQUAD_HEADER` column, `SQUAD_KINDS` names only real columns, `match_job` builds a job; skips with no Captures |
+| 11_parse_summary_real.test.py | `Extract_Stats.parse_summary` on the newest 10 real `summary.jpg`: placement and card count equal stats.json's (`Check_Reads.differences`); RapidOCR, ~25 s, run under a 2G cap; skips with no Captures |
