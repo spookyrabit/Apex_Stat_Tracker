@@ -11,3 +11,4 @@ Runner: `tests/run_all.py` (the one runner). `python3 tests/run_all.py` prints "
 | 05_after_match_lines.test.py | `restart_capture.sh --after-match` DONE pattern matches the line `Sheet_Write.write_pending` prints for a Mixtape match (needs cv2: re-runs itself with .venv python) |
 | 06_capture_unit.test.py | `restart_capture.sh --print-unit`: login unit runs Stat_Capture.py here, Restart=on-failure, WantedBy=default.target, name = Control_Panel `SERVICE` |
 | 07_untracked_cleanup.test.py | `Extract_Stats.clean_up` / `work_due` clean a finished Mixtape (untracked, no `location`) match; fresh or unfinished ones stay |
+| 08_capture_banner.test.py | `Control_Panel` capture banner: `waiting_for_obs` log parsing (markers = what Stat_Capture.py prints), `capture_problem` per service state, `log_tail`, `CaptureWatch.look` |

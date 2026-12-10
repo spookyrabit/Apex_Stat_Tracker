@@ -39,7 +39,7 @@ Tests: `python3 tests/run_all.py`. Tests → TEST_REFERENCE.md
 | Calc_Macro.py | Python macro run inside LibreOffice; does the workbook edits (`run_job`) |
 | Seasons.py | Season of a match and its workbook (`SEASON_STARTS`) |
 | Past_Seasons.py | Google Sheets exports (Past_Seasons/*.xlsx) → Past_Seasons/past_games.csv |
-| Control_Panel.py | The Tk window: stats tabs, Maps tab, capture controls |
+| Control_Panel.py | The Tk window: stats tabs, Maps tab, capture controls, capture-status banner (`CaptureWatch`) |
 | restart_capture.sh | (Re)starts the capture as the apex-stat-capture systemd user service; `--install` writes + enables its login unit (`--print-unit` shows it) |
 
 ## Data folders
