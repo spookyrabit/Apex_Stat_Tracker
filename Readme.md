@@ -41,25 +41,29 @@ Extract_Stats.py ── reads the screenshots ─► stats.json
 
 ## Running
 
-### Quick start (every time, e.g. after a reboot)
+### Quick start (every time you play)
 
 1. Open a terminal in the project folder:
    `cd ~/Documents/Coding/Apex_Stat_Tracker`
 2. Open the Control Panel (the window with your stats and the capture controls):
    `.venv/bin/python Control_Panel.py`
    (to keep it open after closing the terminal: `setsid nohup .venv/bin/python Control_Panel.py >/dev/null 2>&1 &`)
-3. Start the capture, if it isn't running: in the panel's **Capture** tab press **Restart now**, or run
-   `./restart_capture.sh` in the terminal. It doesn't start by itself after a reboot.
+3. The capture starts by itself when you log in (set up once with `./restart_capture.sh --install`, see Details) and
+   waits for OBS. If it isn't running (the panel's **Capture** tab says stopped), press **Restart now** there, or run
+   `./restart_capture.sh` in the terminal.
 4. Open OBS with the **Capture Card** source showing, and play.
 
 ### Details
 
-The capture runs as a systemd **user** service (a transient unit; it does not start by itself after a
-reboot / log-in, run the restart script once):
+The capture runs as the systemd **user** service `apex-stat-capture` (a persistent unit,
+`~/.config/systemd/user/apex-stat-capture.service`, enabled: it starts at every log-in, before OBS is up - it waits for
+OBS, retrying every 10 s - and restarts itself if it crashes; **Stop** keeps it stopped until the next log-in). Set it
+up once on a machine with `./restart_capture.sh --install` (also done by the first `./restart_capture.sh`):
 
 | Command | What it does |
 |---|---|
 | `./restart_capture.sh` | start / restart the capture now |
+| `./restart_capture.sh --install` | write + enable the unit so it starts at log-in (doesn't start it now); run it from the project folder again if the folder moves |
 | `./restart_capture.sh --after-match` | restart once the newest match (`Captures/<match>`) is in the workbook - its own line in the log, not any read's - and the capture is on a lobby / pre-game screen (or 10 min quiet): that match can be written minutes into the next (use after code changes so a live match isn't cut) |
 | `systemctl --user status apex-stat-capture` | is it running? |
 | `tail -f Captures/capture.log` | what it's seeing (screens, matches, reading, workbook writes) |
@@ -747,7 +751,7 @@ fuzzy). Capture can't see games played while it's off.
 | `Sheet_Write.py`, `Calc_Macro.py` | workbook writing (the macro runs inside headless LibreOffice) |
 | `Seasons.py` | season start times, which season a match is in, each season's workbook |
 | `Past_Seasons.py`, `Past_Seasons/` | your past seasons' Google Sheets (.xlsx) -> `past_games.csv` for the panel |
-| `restart_capture.sh` | (re)start the service |
+| `restart_capture.sh` | (re)start the service; `--install` makes it start at log-in |
 | `Control_Panel.py` | the window: stats (overview, squad, charts, matches, maps) and the capture controls |
 | `Maps/<Map>/pois.json`, `reference_base.png` | tracked; everything else in Maps/ is rebuilt as you play |
 

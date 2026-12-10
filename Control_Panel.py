@@ -2654,7 +2654,7 @@ class CaptureTab(ttk.Frame):
                   str(HERE / "restart_capture.sh"), "--after-match"], "Restart after match")
 
     def stop(self):
-        if messagebox.askyesno("Stop capture?", "Stop recording stats until you restart it?"):
+        if messagebox.askyesno("Stop capture?", "Stop recording stats until you restart it (or log in again)?"):
             self.run(["systemctl", "--user", "stop", SERVICE], "Stop capture")
 
     # --- workbook ---

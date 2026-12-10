@@ -9,3 +9,4 @@ Runner: `tests/run_all.py` (the one runner). `python3 tests/run_all.py` prints "
 | 03_map_pois.test.py | Every POI in Maps/*/pois.json lies inside its map |
 | 04_seasons.test.py | Seasons.py: each `SEASON_STARTS` entry maps back to its season |
 | 05_after_match_lines.test.py | `restart_capture.sh --after-match` DONE pattern matches the line `Sheet_Write.write_pending` prints for a Mixtape match (needs cv2: re-runs itself with .venv python) |
+| 06_capture_unit.test.py | `restart_capture.sh --print-unit`: login unit runs Stat_Capture.py here, Restart=on-failure, WantedBy=default.target, name = Control_Panel `SERVICE` |
