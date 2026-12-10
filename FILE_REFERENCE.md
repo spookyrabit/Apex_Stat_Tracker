@@ -35,7 +35,7 @@ Tests: `python3 tests/run_all.py`. Tests → TEST_REFERENCE.md
 | Heatmap.py | All-games heatmap and ring layers per map (Maps/<Map>/layer_*.png) |
 | Ring_Predict.py | Predicts endgame ring location from rings seen and past games |
 | Movement.py | Movement stats (glide, distance, squad spread) from trails.json |
-| Sheet_Write.py | Writes finished matches into the season .ods workbook via headless LibreOffice |
+| Sheet_Write.py | Writes finished matches into the season .ods workbook via headless LibreOffice; `open_in_calc` (lock file, stale ones removed) |
 | Calc_Macro.py | Python macro run inside LibreOffice; does the workbook edits (`run_job`) |
 | Seasons.py | Season of a match and its workbook (`SEASON_STARTS`) |
 | Past_Seasons.py | Google Sheets exports (Past_Seasons/*.xlsx) → Past_Seasons/past_games.csv |
