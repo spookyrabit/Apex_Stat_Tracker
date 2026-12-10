@@ -64,6 +64,10 @@ LIVE_RINGS = CAPTURES / "live_rings.json"     # the live map's rings (Match_Map.
 MAPS = HERE / "Maps"
 SERVICE = "apex-stat-capture"
 RESTART_LATER = "apex-restart-later"     # the unit the README uses for ./restart_capture.sh --after-match
+OBS_LOST = ("Waiting for OBS", "Lost OBS")   # capture.log lines (Stat_Capture.connect_obs / main): OBS isn't answering...
+OBS_BACK = "Connected to OBS"                # ...and this one when it does
+LOG_TAIL_BYTES = 256 * 1024                  # how much of capture.log's end is looked at for those
+ALERT_RED, ALERT_AMBER = "#b3261e", "#8a6100"    # the Latest Match tab's capture banner
 LOG_LINES = 600                          # capture.log lines kept in the window
 MATCH_FOLDER = re.compile(r"\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}$")
 
@@ -2107,9 +2111,13 @@ class LatestTab(ttk.Frame):
     mid-match, the final picture once it's read), and underneath who's playing what from legend select, then
     everyone's stats once the match has been read."""
 
-    def __init__(self, master):
+    def __init__(self, master, watch):
         super().__init__(master, padding=10)
-        top = ttk.Frame(self)
+        self.watch = watch
+        # Capture stopped / waiting for OBS: a coloured bar above everything, only while that's so
+        self.alert = tk.Label(self, font=("TkDefaultFont", 11, "bold"), foreground="white", anchor="w", padx=10, pady=6)
+        self.alert_shown = None
+        top = self.top_row = ttk.Frame(self)
         top.pack(fill="x")
         self.dot = tk.Canvas(top, width=18, height=18, highlightthickness=0, background=BG)
         self.dot.pack(side="left")
@@ -2198,9 +2206,22 @@ class LatestTab(ttk.Frame):
         self.session.configure(text=f"{when}: " + " · ".join(bits))
 
     def poll(self):
+        self.show_capture_problem()
         self.refresh_match()
         self.refresh_map()
         self.after(2000, self.poll)
+
+    def show_capture_problem(self):
+        """The bar above the match when the capture isn't recording (the tab is left open while playing)."""
+        problem = capture_problem(self.watch.state, self.watch.obs_waiting)
+        if problem == self.alert_shown:
+            return
+        self.alert_shown = problem
+        if problem is None:
+            self.alert.pack_forget()
+            return
+        self.alert.configure(text=problem[0], background=problem[1])
+        self.alert.pack(fill="x", pady=(0, 8), before=self.top_row)
 
     def newest_shot(self):
         """The match's newest whole screenshot (after the lobby) and what it is, or (None, "")."""
@@ -2554,6 +2575,68 @@ def unit_state(unit):
     return r.stdout.strip() or "unknown"
 
 
+def log_tail(path=None, size=LOG_TAIL_BYTES):
+    """The last lines of capture.log (its last `size` bytes), oldest first; [] when it can't be read."""
+    try:
+        with open(path or LOG, "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - size))
+            return f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return []
+
+
+def waiting_for_obs(lines):
+    """Is the capture waiting for OBS? Whichever of OBS_LOST / OBS_BACK was logged last says (the capture prints "Waiting
+    for OBS" once and retries quietly every 10 s, and finished matches still get read meanwhile, so it needn't be the
+    newest line)."""
+    for line in reversed(lines):
+        if line.startswith(OBS_BACK):
+            return False
+        if line.startswith(OBS_LOST):
+            return True
+    return False
+
+
+def capture_problem(state, obs_waiting):
+    """(text, colour) for the Latest Match tab's bar, or None while the capture is recording. `state`: the service's
+    `systemctl is-active`, or "checking" before the first look."""
+    if state == "active":
+        return ("Capture is waiting for OBS: nothing is recorded until OBS is open with the Capture Card source.",
+                ALERT_RED) if obs_waiting else None
+    if state == "checking":
+        return None
+    if state == "activating":
+        return "Capture is starting...", ALERT_AMBER
+    how = {"inactive": "stopped", "failed": "crashed"}.get(state, f"not running ({state})")
+    return f"Capture is {how}: games aren't being recorded. Capture tab > Restart now.", ALERT_RED
+
+
+class CaptureWatch:
+    """What the capture is doing, looked up every few seconds on its own thread (systemctl and reading the log would
+    stall the window on the Tk thread): `state` (`systemctl is-active` of the service; "checking" until the first look),
+    `restart_queued` (a restart after the match is waiting) and `obs_waiting` (see waiting_for_obs)."""
+
+    def __init__(self, seconds=3, start=True):
+        self.state, self.restart_queued, self.obs_waiting = "checking", False, False
+        if start:
+            threading.Thread(target=self.run, args=(seconds,), daemon=True).start()
+
+    def look(self):
+        try:
+            state = unit_state(SERVICE)
+            self.restart_queued = unit_state(RESTART_LATER) == "active"
+        except (OSError, subprocess.SubprocessError):      # no systemctl / user session bus
+            state, self.restart_queued = "unknown", False
+        self.obs_waiting = state == "active" and waiting_for_obs(log_tail())
+        self.state = state
+
+    def run(self, seconds):
+        while True:
+            self.look()
+            time.sleep(seconds)
+
+
 def match_folders():
     if not CAPTURES.is_dir():
         return []
@@ -2562,8 +2645,9 @@ def match_folders():
 
 
 class CaptureTab(ttk.Frame):
-    def __init__(self, master):
+    def __init__(self, master, watch):
         super().__init__(master, padding=10)
+        self.watch = watch
         self.output = queue.Queue()       # lines from background commands, shown in the log
         self.job = None
         self.log_pos = None
@@ -2633,17 +2717,19 @@ class CaptureTab(ttk.Frame):
     # --- service ---
 
     def poll_status(self):
-        state = unit_state(SERVICE)
+        state = self.watch.state
         colour = {"active": "#3cb44b", "activating": "#ffb000", "failed": "#e6194b"}.get(state, "grey")
         text = {"active": "running", "inactive": "stopped"}.get(state, state)
-        if unit_state(RESTART_LATER) == "active":
+        if self.watch.obs_waiting:
+            text, colour = "running, waiting for OBS", "#ffb000"
+        if self.watch.restart_queued:
             text += "  (restart queued: once this match is in the workbook, at the next lobby)"
         self.dot.itemconfigure(self.dot_item, fill=colour)
         self.status.configure(text=f"Capture: {text}")
-        self.after(3000, self.poll_status)
+        self.after(1000, self.poll_status)
 
     def restart_now(self):
-        if unit_state(SERVICE) == "active" and not messagebox.askyesno(
+        if self.watch.state == "active" and not messagebox.askyesno(
                 "Restart now?", "Restarting now cuts a match that's in progress.\n"
                 "Mid-match, use \"Restart after match\" instead.\n\nRestart now?"):
             return
@@ -2773,7 +2859,8 @@ class App(ttk.Frame):
 
         tabs = ttk.Notebook(self)
         tabs.pack(fill="both", expand=True)
-        self.latest, self.overview, self.squad = LatestTab(tabs), OverviewTab(tabs), SquadTab(tabs)
+        self.watch = CaptureWatch()
+        self.latest, self.overview, self.squad = LatestTab(tabs, self.watch), OverviewTab(tabs), SquadTab(tabs)
         self.charts, self.matches, self.maps = ChartsTab(tabs), MatchesTab(tabs), MapsTab(tabs)
         tabs.add(self.latest, text="  Latest Match  ")
         tabs.add(self.overview, text="  Overview  ")
@@ -2781,7 +2868,7 @@ class App(ttk.Frame):
         tabs.add(self.charts, text="  Charts  ")
         tabs.add(self.matches, text="  Matches  ")
         tabs.add(self.maps, text="  Maps  ")
-        tabs.add(CaptureTab(tabs), text="  Capture  ")
+        tabs.add(CaptureTab(tabs, self.watch), text="  Capture  ")
 
         self.games, self.loaded_mtime, self.loading = [], None, False
         self.results = queue.Queue()

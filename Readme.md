@@ -71,7 +71,7 @@ up once on a machine with `./restart_capture.sh --install` (also done by the fir
 
 **The window:** `.venv/bin/python Control_Panel.py`. Filters along the top (season, mode, map, legend, period) apply to
 every tab but Latest Match; the window is dark (colours at the top of `Control_Panel.py`). *Latest Match* (opens
-first, to leave on screen while you play): the newest match folder's `Latest Match Map.png` big (Whole map /
+first, to leave on screen while you play; a red bar across its top says when the capture is stopped, crashed or waiting for OBS - `CaptureWatch` looks every 3 s on its own thread: the service's state, and whether capture.log's last OBS line is "Waiting for OBS" / "Lost OBS" rather than "Connected to OBS"): the newest match folder's `Latest Match Map.png` big (Whole map /
 Zoomed, picked up within 2 s of each redraw; until the live map has drawn this match - it needs the dropship's
 minimaps - the match's newest whole screenshot instead: legend select, squad intro, dropship, the map), a status dot (live + current screen + time since the jump, reading
 the stats, finished), a line for this session (games with gaps under `SESSION_GAP`, 90 min, up to the newest: games, wins,
