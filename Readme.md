@@ -256,7 +256,7 @@ starts another; not drawn on the match picture) and the map if you open it. Apex
 after you stop spectating. A match with no readable stats screen counts as over once a newer one starts, or
 once nothing has been saved for it for 30 minutes (`OVER_AFTER_MINUTES`; a game lasts up to ~20), so the last
 game of a session isn't left unread. Once read and written, and at least 20 minutes later (`KEEP_FOR_MINUTES`,
-so you can still look at / test them), `clean_up()` keeps only the files below. The capture checks once a minute
+so you can still look at / test them; a Mixtape game, which is never tracked, goes the same way), `clean_up()` keeps only the files below. The capture checks once a minute
 (`Extract_Stats.work_due()`, also while waiting for OBS, never mid-match) and starts a run for either, so
 neither waits for the next match:
 

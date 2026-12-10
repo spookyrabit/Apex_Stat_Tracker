@@ -1,17 +1,12 @@
 """restart_capture.sh --after-match waits for a "<match>: <DONE>" line in capture.log: Sheet_Write.write_pending must
 print one for a Mixtape match (it never gets written to the workbook)."""
-import contextlib, io, json, re, subprocess, sys, tempfile
+import contextlib, io, json, re, sys, tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+import _helpers
+ROOT = _helpers.ROOT
 sys.path.insert(0, str(ROOT))
-try:
-    import cv2  # noqa: F401  (Extract_Stats needs it; the system python has none, the repo's .venv does)
-except ImportError:
-    common = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=ROOT,
-                            capture_output=True, text=True, check=True).stdout.strip()
-    venvs = [p for p in (ROOT / ".venv/bin/python", Path(common).parent / ".venv/bin/python") if p.exists()]
-    sys.exit(subprocess.run([str(venvs[0]), __file__]).returncode if venvs else "no python with cv2 (.venv)")
+_helpers.need_cv2(__file__)
 import Sheet_Write
 from Extract_Stats import UNTRACKED_MODES, tracked
 
