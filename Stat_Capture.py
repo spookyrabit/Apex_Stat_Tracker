@@ -104,6 +104,17 @@ UNKNOWN_KEEP = 40              # newest kept
 UNKNOWN_DARK = 3               # mean brightness under this is no screen at all (console off / no signal: kept every 20 s,
                                # it pushed every real unrecognised screen out, 2026-11-05 04:38 on)
 STAGES = ["waiting", "legend_select", "your_squad", "dropship", "in_game", "post_game"]  # match order
+# A win or a top finish saves a clip: once the SUMMARY tab's banner says the placement (Extract_Stats.banner_placement,
+# one small read per check while it's up), OBS is asked to save its Replay Buffer (Readme Setup step 6). Not running:
+# one log line, nothing else. match.json's "replay" says what came of it.
+REPLAY_TOP = 3                 # a finish up to this place saves a clip (1: wins only; 0: never)
+REPLAY_READS = 15              # SUMMARY checks (1 s apart) to read the placement in, then no clip (the banner draws in late)
+REPLAY_WAIT = 15               # s to wait for OBS to say where it wrote the clip
+
+def should_save_replay(placement, top=None):
+    """Is this finish worth a replay-buffer clip: a win or a place up to `top` (REPLAY_TOP)? No placement: no."""
+    top = REPLAY_TOP if top is None else top
+    return placement is not None and 1 <= placement <= top
 
 # ---------------------------
 # FRAME SOURCES
@@ -122,6 +133,7 @@ class ObsSource:
         ws.frame_buffer.skip_utf8_validation = True
         ws.cont_frame.skip_utf8_validation = True
         self._full = None
+        self.replay_before = None     # OBS's last clip when the Replay Buffer was last asked to save (save_replay)
 
     def _grab(self, width, height, fmt, quality):
         try:
@@ -141,6 +153,22 @@ class ObsSource:
         if self._full is None:
             self._full = self._grab(1920, 1080, "jpg", 95)
         return self._full
+
+    def last_replay(self):
+        """Where OBS wrote the clip it saved last (None: it hasn't saved one since it started)."""
+        try:
+            return self.client.get_last_replay_buffer_replay().saved_replay_path or None
+        except OBSSDKError:                       # (a request OBS refused: nothing saved yet)
+            return None
+
+    def save_replay(self):
+        """Ask OBS to save its Replay Buffer (it writes the file a moment later: last_replay). None if asked; else why
+        not (the buffer isn't running)."""
+        if not self.client.get_replay_buffer_status().output_active:
+            return "the Replay Buffer isn't running in OBS"
+        self.replay_before = self.last_replay()
+        self.client.save_replay_buffer()
+        return None
 
 class VideoSource:
     """Steps through a recording POLL_SECONDS at a time, as fast as it can decode."""
@@ -170,6 +198,12 @@ class VideoSource:
     def full(self):
         return self.frame
 
+    def save_replay(self):
+        return "--video has no OBS"
+
+    def last_replay(self):
+        return None
+
 # ---------------------------
 # MATCH TRACKING
 # ---------------------------
@@ -187,6 +221,8 @@ class Match:
         self.stage = -1               # furthest point of the match seen (index into STAGES)
         self.jumped_at = None         # first time in the match proper (kill feed crops count from here)
         self.experience_kept = False  # an EXPERIENCE page with its RP totals settled is kept: no more of that tab
+        self.replay = None            # {"placement", "clip" (OBS's file) or "note" (why none)}: set once a clip was tried
+        self.replay_reads = 0         # SUMMARY banner reads for the placement (REPLAY_READS)
 
     def drop_after_match(self):
         """Delete "after the match" screenshots taken while the match was in fact still going."""
@@ -215,6 +251,7 @@ class Match:
         jumps = [e["time"] for e in match.events if e["screen"] == "in_game"]
         match.jumped_at = datetime.fromisoformat(jumps[0]) if jumps else None
         match.saved_first = {e["screen"] for e in match.events if e["event"] == "first"}
+        match.replay = data.get("replay")
         for e in match.events:
             if e["event"] == "page":
                 match.page_saves[e["screen"]] = match.page_saves.get(e["screen"], 0) + 1
@@ -232,11 +269,16 @@ class Match:
         if file:
             entry["file"] = file
         self.events.append(entry)
+        self.write()
+
+    def write(self):
         # Write then swap in, so anything reading it (the live map catching up) never sees half a file
         tmp = self.folder / ".match.json.tmp"
+        log = {"started": self.started.isoformat(timespec="seconds"), "finished": self.finished, "events": self.events}
+        if self.replay:
+            log["replay"] = self.replay
         with open(tmp, "w") as f:
-            json.dump({"started": self.started.isoformat(timespec="seconds"),
-                       "finished": self.finished, "events": self.events}, f, indent=2)
+            json.dump(log, f, indent=2)
         os.replace(tmp, self.folder / "match.json")
 
 class Tracker:
@@ -275,11 +317,14 @@ class Tracker:
         self.stats_saved_at = None    # when the last one written was taken
         self.stats_left_at = None     # when the stats screen was last left (STATS_GONE_GRACE)
         self.last_unknown = None      # last unrecognised frame kept between matches
+        self.replay_wait = None       # (match, OBS's last clip before the ask, give up at, last look): the clip's file isn't there yet
 
     def policies(self, screen):
         return self.config["screens"][screen]["save"] if screen else []
 
     def update(self, frame, when):
+        if self.replay_wait:
+            self.look_for_clip()
         seen, scores = self.classifier.classify(frame)
         if seen in (None, "spectate") and self.map_open(frame, when):
             seen = "map"                          # the map opened while dead (no text along the bottom)
@@ -646,6 +691,8 @@ class Tracker:
         if tab not in STATS_RANK:
             return
         self.stats_screen_seen()
+        if tab == "SUMMARY":
+            self.watch_replay(full, when)
         rank = STATS_RANK[tab]
         # (the card check doesn't see brightness: a frame half way into the fade out still passes - not over a bright one;
         # still darker STATS_FADE_MAX s on is the screen itself, not a fade)
@@ -677,6 +724,60 @@ class Tracker:
         if not m.finished:
             m.finished = True
         m.stage = max(m.stage, STAGES.index("post_game"))
+
+    def watch_replay(self, full, when):
+        """A SUMMARY check: until the banner's placement reads (REPLAY_READS tries), then a win / top finish saves a clip."""
+        m = self.match
+        if m.replay or m.replay_reads >= REPLAY_READS or REPLAY_TOP < 1:
+            return
+        m.replay_reads += 1
+        placement = Extract_Stats.banner_placement(full)
+        if placement is None:
+            if m.replay_reads == REPLAY_READS:
+                print(f"[{when:%H:%M:%S}] No placement read on the stats screen: no replay clip")
+            return
+        m.replay_reads = REPLAY_READS             # read: no more looks
+        if should_save_replay(placement):
+            self.save_replay(placement, when)
+
+    def save_replay(self, placement, when):
+        """Ask OBS to save its Replay Buffer for this finish; match.json's "replay" and the log line say how it went."""
+        m = self.match
+        m.replay = {"placement": placement}
+        try:
+            why = self.source.save_replay()
+        except OBS_ERRORS as e:                   # (a lost OBS: the main loop reconnects on its next frame)
+            why = f"{e.__class__.__name__}: {e}"
+        if why:
+            m.replay["note"] = why
+            m.write()
+            print(f"[{when:%H:%M:%S}] Placed #{placement}: no replay clip ({why})")
+            return
+        m.write()
+        print(f"[{when:%H:%M:%S}] Placed #{placement}: asked OBS to save its Replay Buffer")
+        self.replay_wait = (m, getattr(self.source, "replay_before", None), time.monotonic() + REPLAY_WAIT, 0.0)
+
+    def look_for_clip(self):
+        """Every second after the ask: has OBS written the clip (its last one is a new file)? Gives up after REPLAY_WAIT s."""
+        m, before, give_up, looked = self.replay_wait
+        now = time.monotonic()
+        if now - looked < 1.0:
+            return
+        try:
+            path = self.source.last_replay()
+        except OBS_ERRORS:
+            path = None
+        if path and path != before:
+            m.replay["clip"] = path
+            print(f"[{datetime.now():%H:%M:%S}] Replay clip saved -> {path}")
+        elif now >= give_up:
+            m.replay["note"] = f"OBS wrote no clip within {REPLAY_WAIT} s"
+            print(f"[{datetime.now():%H:%M:%S}] Replay clip: {m.replay['note']}")
+        else:
+            self.replay_wait = (m, before, give_up, now)
+            return
+        m.write()
+        self.replay_wait = None
 
     def save_stats_frame(self):
         """The held stats screen frame -> post_game_last.jpg, unless an earlier visit kept a better kind."""

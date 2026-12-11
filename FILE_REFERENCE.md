@@ -4,7 +4,7 @@ Apex Stat Tracker: Python scripts that record Apex Legends stats from an OBS cap
 Tests: `python3 tests/run_all.py`. Tests → TEST_REFERENCE.md
 
 ## Find by feature
-- Screen capture (OBS, saves stat screenshots) → Stat_Capture.py, Screen_Detection.py, restart_capture.sh
+- Screen capture (OBS, saves stat screenshots, Replay Buffer clip on a win) → Stat_Capture.py, Screen_Detection.py, restart_capture.sh
 - Screen references / detection templates → Build_References.py, TemplateCreator.py, Frame_Templates/, Screen_References/
 - Reading stats → Extract_Stats.py, Legend_Icons.py, Check_Reads.py
 - Workbook (.ods) writing → Sheet_Write.py, Calc_Macro.py, Seasons.py, Past_Seasons.py
@@ -18,13 +18,13 @@ Tests: `python3 tests/run_all.py`. Tests → TEST_REFERENCE.md
 ## Root (Python, run with .venv/bin/python)
 | File | What it does |
 |---|---|
-| Stat_Capture.py | Background capture from OBS (or `--video`): saves stat screenshots and minimap crops to Captures/<match>/ |
+| Stat_Capture.py | Background capture from OBS (or `--video`): saves stat screenshots and minimap crops to Captures/<match>/; a win / top-3 finish asks OBS to save its Replay Buffer (`should_save_replay`, `Tracker.watch_replay`) |
 | Screen_Detection.py | Which Apex screen is showing (`ScreenClassifier`, reads Screen_References/screens.json) |
 | Build_References.py | Cuts reference crops from full screenshots for Screen_Detection |
 | TemplateCreator.py | Draws rectangles on a frame to make Frame_Templates/*.json |
 | Image_Sorting.py | Older sorter of screenshots by frame template |
 | Extract_Screenshots.py | Tk tool to pull screenshots out of videos |
-| Extract_Stats.py | Reads stats from each match's screenshots into stats.json and Sheet Rows.csv |
+| Extract_Stats.py | Reads stats from each match's screenshots into stats.json and Sheet Rows.csv; `banner_placement` (quick placement read for the live capture) |
 | Check_Reads.py | Regression check: re-reads every summary.jpg and lists reads that changed |
 | Legend_Icons.py | Legend per player from squad-panel portraits (fallback) |
 | Screen_Notes.py | Draws the readers' measurements on a match's screenshots (Latest Match tab) |

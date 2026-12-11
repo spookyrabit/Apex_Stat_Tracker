@@ -691,6 +691,23 @@ def placement_close_up(image):
     m = re.search(r"#\s*(\d{1,2})\s*$", text.strip()) or re.fullmatch(r"\W?\s*(\d{1,2})", text.strip())
     return int(m.group(1)) if m and 1 <= int(m.group(1)) <= 30 else None
 
+BANNER_BOX = (0, 140, 1920, 240)          # the SUMMARY tab's coloured banner, 1080p: CHAMPIONS / VICTORY / SQUAD ELIMINATED, "#n" at its right
+WIN_BANNERS = ("CHAMPION", "VICTORY")     # a win: Mixtape's has no "#n", and CHAMPIONS' gold hides the number from the close-up read
+
+def banner_placement(image):
+    """The placement from the SUMMARY banner alone (one small OCR, ~0.2 s: the live capture runs it while the screen is
+    up): 1 for a win, else the "#n"; None if it doesn't read (not drawn in yet, or a Mixtape DEFEAT: no number there)."""
+    if image.shape[1] != 1920:
+        image = cv2.resize(image, (1920, round(1920 * image.shape[0] / image.shape[1])), interpolation=cv2.INTER_AREA)
+    lines = read_text(crop(image, BANNER_BOX))
+    if any(w in squash(t) for _, _, t in lines for w in WIN_BANNERS):
+        return 1
+    for _, _, t in lines:
+        m = re.fullmatch(r"#\s*(\d{1,2})", t.strip())
+        if m and 1 <= int(m.group(1)) <= 30:
+            return int(m.group(1))
+    return None
+
 def parse_summary(image):
     if image.shape[1] != 1920:                    # card positions below are in 1080p pixels
         image = cv2.resize(image, (1920, round(1920 * image.shape[0] / image.shape[1])), interpolation=cv2.INTER_AREA)

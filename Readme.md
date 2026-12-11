@@ -38,6 +38,11 @@ Extract_Stats.py ── reads the screenshots ─► stats.json
 4. In `Extract_Stats.py`: `PLAYER_NAME = "Spookyrabit"` (your tag) and `FRIENDS = {"tag": "Lobster"}` for
    the Friends column.
 5. Game settings: minimap rotation **off**, default HUD scale, 1080p output from OBS.
+6. Optional, clips of your wins: in OBS turn on the **Replay Buffer** (Settings → Output → Replay Buffer: Enable, a
+   maximum time of 60-120 s; then Start Replay Buffer in the controls dock). When the stats screen's banner shows a win
+   (CHAMPIONS / VICTORY) or a finish up to `REPLAY_TOP` (`Stat_Capture.py`, 3; 1 = wins only, 0 = never), the capture
+   asks OBS to save the buffer: the clip lands in OBS's recording folder, its path is in `Captures/capture.log` and in
+   the match's `match.json` (`"replay"`). Buffer not running: one log line (`no replay clip`), nothing else.
 
 ## Running
 
@@ -265,7 +270,7 @@ neither waits for the next match:
 | File | |
 |---|---|
 | `stats.json` | everything read (summary cards, legend select, dropship, location: landing, death, squad_out, players_out, contested + evidence, rings, scans) |
-| `match.json` | timeline of every screen seen |
+| `match.json` | timeline of every screen seen; `replay`: the placement that asked OBS for a clip and the clip's path (`clip`), or why there is none (`note`) |
 | `trails.json` | players (name, colour, points with time/x/y), spectated (the paths of the players you watched from another squad - after yours was out, or mid-match: points), rings, scans, items, dropship line, landing, death, downs, POIs - in map-picture pixels |
 | `match_paths.svg` | vector version, layers: map (without its icons), rings, scans, items (Care Packages, Evo Harvesters, Replicators, Respawn Beacons, Ring Consoles: one group each, hover for when first seen), dropship, events, players, pois |
 | `match_map.jpg` | the final picture |
