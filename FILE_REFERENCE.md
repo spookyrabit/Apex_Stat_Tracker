@@ -5,14 +5,13 @@ Tests: `python3 tests/run_all.py`. Tests → TEST_REFERENCE.md
 
 ## Find by feature
 - Screen capture (OBS, saves stat screenshots, Replay Buffer clip on a win) → Stat_Capture.py, Screen_Detection.py, restart_capture.sh
-- Screen references / detection templates → Build_References.py, TemplateCreator.py, Frame_Templates/, Screen_References/
+- Screen references / detection templates → Build_References.py, Screen_References/
 - Reading stats → Extract_Stats.py, Legend_Icons.py, Check_Reads.py
 - Workbook (.ods) writing → Sheet_Write.py, Calc_Macro.py, Seasons.py, Past_Seasons.py
 - Map position, paths, POI, death zone → Map_Locate.py, Map_Icons.py, Maps/
 - Match picture / OBS live map → Match_Map.py, Map_View.py
 - Heatmap, rings, movement → Heatmap.py, Ring_Predict.py, Movement.py
 - Window → Control_Panel.py, Screen_Notes.py
-- Manual screenshot sorting → Extract_Screenshots.py, Image_Sorting.py
 - Setup and usage → Readme.md, requirements.txt
 
 ## Root (Python, run with .venv/bin/python)
@@ -21,9 +20,6 @@ Tests: `python3 tests/run_all.py`. Tests → TEST_REFERENCE.md
 | Stat_Capture.py | Background capture from OBS (or `--video`): saves stat screenshots and minimap crops to Captures/<match>/; a win / top-3 finish asks OBS to save its Replay Buffer (`should_save_replay`, `Tracker.watch_replay`) |
 | Screen_Detection.py | Which Apex screen is showing (`ScreenClassifier`, reads Screen_References/screens.json) |
 | Build_References.py | Cuts reference crops from full screenshots for Screen_Detection |
-| TemplateCreator.py | Draws rectangles on a frame to make Frame_Templates/*.json |
-| Image_Sorting.py | Older sorter of screenshots by frame template |
-| Extract_Screenshots.py | Tk tool to pull screenshots out of videos |
 | Extract_Stats.py | Reads stats from each match's screenshots into stats.json and Sheet Rows.csv; `banner_placement` (quick placement read for the live capture) |
 | Check_Reads.py | Regression check: re-reads every summary.jpg and lists reads that changed |
 | Legend_Icons.py | Legend per player from squad-panel portraits (fallback) |
@@ -46,6 +42,5 @@ Tests: `python3 tests/run_all.py`. Tests → TEST_REFERENCE.md
 | Folder | What it holds |
 |---|---|
 | Screen_References/ | Reference crops (png), screens.json; legend_icons/, map_icons/, rank_numerals/ |
-| Frame_Templates/ | One JSON per screen type (OCR rectangles) |
 | Maps/<Map>/ | pois.json, reference_base.png (fixed); layer_* generated |
-| Captures/, Sorted/, Past_Seasons/ | Local generated data, git-ignored |
+| Captures/, Past_Seasons/ | Local generated data, git-ignored |
