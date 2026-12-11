@@ -765,9 +765,8 @@ fuzzy). Capture can't see games played while it's off.
 Git tracks code and fixed files only; the workbook, Captures/, pictures, heatmaps, rings, end zones,
 stitched maps and `info.json` are rebuilt and ignored. The work lives on the `stat-capture` branch.
 
-Older files from before this setup (not used): `Extract_Screenshots.py` (a template-creator GUI),
-`TemplateCreator.py`, `Image_Sorting.py`, `Main.py`, `Frame_Templates/`. The original design notes are in the
-first commit: `git show 1fbb578:Readme.md`.
+The old screenshot tools (`Extract_Screenshots.py`, `TemplateCreator.py`, `Image_Sorting.py`, `Frame_Templates/`) were
+removed; they are still in git history. The original design notes are in the first commit: `git show 1fbb578:Readme.md`.
 
 ## Ideas not built yet
 
