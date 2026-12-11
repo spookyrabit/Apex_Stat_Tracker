@@ -38,6 +38,24 @@ def current():
     return season_at(datetime.now())
 
 
+# Warn once the newest season has run this many days: its start is added by hand, and until then matches go into the
+# old season's workbook (about 3 months per season, so this is a while before the next one).
+SEASON_WARN_DAYS = 95
+
+
+def start_warning(now=None):
+    """The warning while the newest season in SEASON_STARTS is old (SEASON_WARN_DAYS or more), else None."""
+    now = now or datetime.now()
+    newest = max(SEASON_STARTS)
+    start = SEASON_STARTS[newest]
+    if start == datetime.min:
+        return None
+    days = (now - start).days
+    if days < SEASON_WARN_DAYS:
+        return None
+    return f"Season {newest} started {days} days ago - add the next season's start in Seasons.py"
+
+
 def workbook(season=None):
     """The workbook of a season (default: the one being played now)."""
     return HERE / f"Apex Game Data S{season or current()}.ods"

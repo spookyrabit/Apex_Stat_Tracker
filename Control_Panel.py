@@ -2213,8 +2213,11 @@ class LatestTab(ttk.Frame):
         self.after(2000, self.poll)
 
     def show_capture_problem(self):
-        """The bar above the match when the capture isn't recording (the tab is left open while playing)."""
+        """The bar above the match when the capture isn't recording (the tab is left open while playing), or the
+        season warning (Seasons.start_warning) while it is."""
         problem = capture_problem(self.watch.state, self.watch.obs_waiting)
+        if problem is None and (warning := Seasons.start_warning()):
+            problem = (warning, ALERT_AMBER)
         if problem == self.alert_shown:
             return
         self.alert_shown = problem
