@@ -31,6 +31,7 @@ import cv2
 import numpy as np
 
 import Extract_Stats
+import Seasons
 import Sheet_Write
 from Screen_Detection import ScreenClassifier, to_detect, crop, scale_box, REFERENCES_FOLDER
 from obsws_python.error import OBSSDKError
@@ -914,6 +915,8 @@ def main():
 
     classifier = ScreenClassifier()
     CAPTURES_FOLDER.mkdir(exist_ok=True)
+    if warning := Seasons.start_warning():
+        print(warning)
 
     if args.video:
         source = VideoSource(args.video)

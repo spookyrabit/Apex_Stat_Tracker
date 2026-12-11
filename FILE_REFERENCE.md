@@ -37,7 +37,7 @@ Tests: `python3 tests/run_all.py`. Tests → TEST_REFERENCE.md
 | Movement.py | Movement stats (glide, distance, squad spread) from trails.json |
 | Sheet_Write.py | Writes finished matches into the season .ods workbook via headless LibreOffice; `open_in_calc` (lock file, stale ones removed) |
 | Calc_Macro.py | Python macro run inside LibreOffice; does the workbook edits (`run_job`) |
-| Seasons.py | Season of a match and its workbook (`SEASON_STARTS`) |
+| Seasons.py | Season of a match and its workbook (`SEASON_STARTS`); `start_warning` (old newest season, `SEASON_WARN_DAYS`) |
 | Past_Seasons.py | Google Sheets exports (Past_Seasons/*.xlsx) → Past_Seasons/past_games.csv |
 | Control_Panel.py | The Tk window: stats tabs, Maps tab, capture controls, capture-status banner (`CaptureWatch`) |
 | restart_capture.sh | (Re)starts the capture as the apex-stat-capture systemd user service; `--install` writes + enables its login unit (`--print-unit` shows it) |
