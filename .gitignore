@@ -30,7 +30,6 @@ Latest Match Map Zoomed.png
 *.zip
 Past_Seasons/
 Manual.txt
-Sorted/
 
 # Screen detection crops: fixed (rebuilt by hand with Build_References.py)
 !Screen_References/*.png
