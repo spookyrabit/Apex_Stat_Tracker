@@ -393,6 +393,7 @@ class Dispatcher:
 
     def mode_rules(self):
         """Does a switched-on webhook pick game modes (so the game's mode has to be read)?"""
+        self.refresh()
         return any(h.get("modes") for h in self.hooks)
 
     def uses(self, *names):
