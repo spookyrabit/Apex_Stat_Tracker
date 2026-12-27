@@ -29,6 +29,7 @@ DEATH_BOX = (100, 1025, 520, 1080)
 # stops short of its burst, so its digits start a little further on
 COUNTERS = {"kills": (0.75, 24, 54), "assists": (0.75, 31, 67), "damage": (0.75, 29, 92)}
 TEXT_MATCH = 0.8
+SAME_DIGITS = 3              # this few pixels of the digits' black-and-white picture changed: same number, not read again
 MAX_STEP = {"kills": 15, "assists": 15, "damage": 3000}    # more in one go is a misread
 ALIVE_AGAIN_SECONDS = 5        # in game with no death prompt this long: respawned
 UP_AGAIN_SECONDS = 3           # no red cross this long: picked up (the next knock is a new one)
@@ -42,6 +43,7 @@ class HudReader:
         self.templates = {name: cv2.imread(str(REFERENCES_FOLDER / f"live__{name}.png"), cv2.IMREAD_GRAYSCALE)
                           for name in (*COUNTERS, "knocked", "death")}
         self._read_line = read_line
+        self.last = {}               # counter -> (its digits in black and white, what they read)
 
     def read_line(self, image):
         if self._read_line is None:
@@ -80,10 +82,20 @@ class HudReader:
                 continue
             h = self.templates[name].shape[0]
             digits = crop(frame, (x + start, y - 2, x + end, y + h + 2))
-            value = self.number(self.read_line(digits))
+            value = self.value(name, digits)
             if value is not None:
                 out[name] = value
         return out
+
+    def value(self, name, digits):
+        """The number in a counter's digit crop; OCR only when the digits have changed (it's most of the work)."""
+        white = cv2.cvtColor(digits, cv2.COLOR_BGR2GRAY) > 190
+        seen = self.last.get(name)
+        if seen and seen[0].shape == white.shape and (seen[0] != white).sum() <= SAME_DIGITS:
+            return seen[1]
+        value = self.number(self.read_line(digits))
+        self.last[name] = (white, value)
+        return value
 
     @staticmethod
     def number(text):
