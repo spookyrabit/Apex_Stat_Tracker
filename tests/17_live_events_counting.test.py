@@ -1,6 +1,6 @@
 """Live_Events' rules on made-up counter readings (no pictures): a misread never fires, a number held long enough is
-taken quietly, each kill fires once, nothing is counted while dead / spectating, one-poll deaths are caught, and the
-next match starts from zero."""
+taken quietly, each kill fires once, nothing is counted while dead / spectating, one-poll deaths are caught, the next
+match starts from zero, and a Mixtape game's place fires nothing."""
 import sys, tempfile, types
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -95,4 +95,17 @@ events = L.LiveEvents(dispatcher, reader)
 match = new_match("c")
 clock[0] += timedelta(minutes=5)
 assert play(match, 3, kills=2) == [] and play(match, 2, kills=3) == ["kill"]
+# the stats screen: once each; nothing for a Mixtape game (no battle royale HUD: never "in game")
+def stats_screen(match, place):
+    del fired[:]
+    for _ in range(3):
+        events.match_over(match, clock[0])
+        events.placement(match, place, clock[0])
+    return [e["event"] for e in fired]
+
+assert stats_screen(match, 1) == ["match_end", "placement", "win"]
+assert stats_screen(new_match("d"), 3) == ["match_end", "placement"]
+mixtape = new_match("e")
+mixtape.jumped_at = None
+assert stats_screen(mixtape, 2) == []
 print("ok")

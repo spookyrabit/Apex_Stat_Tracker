@@ -264,16 +264,19 @@ class LiveEvents:
                 events += [{"event": event, name: n, "old": n - 1} for n in range(old + 1, value + 1)]
         return events
 
+    # (a match whose battle royale HUD was never seen is a Mixtape game: "#2" there can be the last place, 2026-12-27
+    # 05:23's Gun Run would have got the top 3 Crown)
+
     def match_over(self, match, when):
         """The stats screen is up."""
-        if not self.active():
+        if match.jumped_at is None or not self.active():
             return
         self.open(match, when)
         if self.once("match_end"):
             self.emit([{"event": "match_end"}])
 
     def placement(self, match, place, when):
-        if place is None or not self.active():
+        if place is None or match.jumped_at is None or not self.active():
             return
         self.open(match, when)
         if self.once("placement"):

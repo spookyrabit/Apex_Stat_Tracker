@@ -211,6 +211,7 @@ Placeholders in the URL, headers and body: `{kills} {assists} {damage} {placemen
 - Kills, assists and damage are read from the counters under "squads left". A kill in the very last second of a match,
   with the counters gone before they're read, is missed.
   So are more than 3 kills or assists in one second (that's taken as a misread: a missed effect beats a wrong one).
+- Mixtape games (Control, Gun Run, Team Deathmatch) call nothing: their places aren't battle royale ones.
 - A call that waited over 10 s behind a receiver that hangs isn't sent any more.
 - Gaze Director is expected at `http://172.17.0.1:8931` (its default); change the address in the tab if yours differs.
   A preset's text box ("Stats") has to exist in Gaze Director under that name.
