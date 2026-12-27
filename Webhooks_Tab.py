@@ -136,8 +136,8 @@ class WebhooksTab(ttk.Frame):
         self.box.insert(0, "Stats")
         self.box.grid(row=2, column=1, padx=4, pady=(6, 0), sticky="w")
 
-        columns = {"on": ("On", 40), "name": ("Name", 220), "event": ("Event", 150), "condition": ("Condition", 90),
-                   "method": ("Method", 60), "to": ("To", 220), "body": ("Body", 300)}
+        columns = {"on": ("On", 40), "name": ("Name", 200), "event": ("Event", 300), "condition": ("Condition", 90),
+                   "method": ("Method", 60), "to": ("To", 200), "body": ("Body", 300)}
         self.table = ttk.Treeview(self, columns=list(columns), show="headings", height=12, selectmode="browse")
         for key, (title, width) in columns.items():
             self.table.heading(key, text=title)
