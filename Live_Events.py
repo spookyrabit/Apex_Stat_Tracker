@@ -30,7 +30,10 @@ DEATH_BOX = (100, 1025, 520, 1080)
 COUNTERS = {"kills": (0.75, 24, 54), "assists": (0.75, 31, 67), "damage": (0.75, 29, 92)}
 TEXT_MATCH = 0.8
 SAME_DIGITS = 3              # this few pixels of the digits' black-and-white picture changed: same number, not read again
-MAX_STEP = {"kills": 15, "assists": 15, "damage": 3000}    # more in one go is a misread
+# More than this in one go never fires: a misread (an assist "1" and the edge left of it read "21", "71"), or a counter
+# that was out of sight for a while. Held for RESYNC_READS reads running, it's taken as the number, quietly
+MAX_STEP = {"kills": 3, "assists": 3, "damage": 1000}
+RESYNC_READS = 10
 ALIVE_AGAIN_SECONDS = 5        # in game with no death prompt this long: respawned
 UP_AGAIN_SECONDS = 3           # no red cross this long: picked up (the next knock is a new one)
 
@@ -72,8 +75,9 @@ class HudReader:
     def dead(self, frame):
         return self.find(self.full_hd(frame), "death", DEATH_BOX)[0] >= TEXT_MATCH
 
-    def counters(self, frame):
-        """{"kills": n, ...} for the counters on screen (none before your first damage)."""
+    def counters(self, frame, anew=()):
+        """{"kills": n, ...} for the counters on screen (none before your first damage). `anew`: the ones to read again
+        even if their digits look the same (a second opinion, not the first one repeated)."""
         frame = self.full_hd(frame)
         out = {}
         for name, (need, start, end) in COUNTERS.items():
@@ -82,6 +86,8 @@ class HudReader:
                 continue
             h = self.templates[name].shape[0]
             digits = crop(frame, (x + start, y - 2, x + end, y + h + 2))
+            if name in anew:
+                self.last.pop(name, None)
             value = self.value(name, digits)
             if value is not None:
                 out[name] = value
@@ -93,8 +99,10 @@ class HudReader:
         seen = self.last.get(name)
         if seen and seen[0].shape == white.shape and (seen[0] != white).sum() <= SAME_DIGITS:
             return seen[1]
-        value = self.number(self.read_line(digits))
-        self.last[name] = (white, value)
+        text = self.read_line(digits)
+        value = self.number(text)
+        if value is not None or not text:         # (not a number, "#1" or "V": looked at again next time)
+            self.last[name] = (white, value)
         return value
 
     @staticmethod
@@ -135,6 +143,7 @@ class LiveEvents:
             return
         self.folder, self.info = match.folder, {}
         self.candidate, self.confirm, self.last_sample = {}, False, None
+        self.far = {}                # counter -> (a value too far on to fire, reads running)
         self.knock_seen = self.alive_since = None
         try:
             self.state = json.loads((match.folder / STATE_FILE).read_text())
@@ -182,8 +191,10 @@ class LiveEvents:
             self.emit([{"event": "match_start"}])
         if match.jumped_at is None and screen != "in_game":
             return
-        if not self.confirm and self.last_sample and (when - self.last_sample).total_seconds() < SAMPLE_SECONDS \
-                and when.second == self.last_sample.second:
+        # (the last death is often on screen for one poll only before the stats screen: looked at straight away)
+        just_died = screen == "spectate" and not self.state["dead"]
+        if not self.confirm and not just_died and self.last_sample and when.second == self.last_sample.second \
+                and (when - self.last_sample).total_seconds() < SAMPLE_SECONDS:
             return
         self.last_sample, self.confirm = when, False       # (on the second, so the minimap's grab is shared)
         frame = grab()
@@ -215,7 +226,7 @@ class LiveEvents:
             if (when - self.knock_seen).total_seconds() >= UP_AGAIN_SECONDS:
                 self.state["knocked"] = False
         if screen == "in_game" and not dead and not self.state["dead"]:       # (not a teammate's numbers)
-            events += self.count(self.reader.counters(frame))
+            events += self.count(self.reader.counters(frame, anew={*self.candidate, *self.far}))
         if json.dumps(self.state) != before:
             self.write()
         self.emit(events)
@@ -225,7 +236,17 @@ class LiveEvents:
         events = []
         for name, value in read.items():
             old = self.state[name]
-            if old is not None and (value <= old or value - old > MAX_STEP[name]):
+            if old is not None and value - old > MAX_STEP[name]:
+                self.candidate.pop(name, None)
+                before, reads = self.far.get(name, (value, 0))
+                reads = reads + 1 if 0 <= value - before <= MAX_STEP[name] else 1
+                self.far[name] = (value, reads)
+                if reads >= RESYNC_READS:
+                    del self.far[name]
+                    self.state[name] = value
+                continue
+            self.far.pop(name, None)
+            if old is not None and value <= old:
                 self.candidate.pop(name, None)
                 continue
             if self.candidate.get(name) != value:
