@@ -210,6 +210,8 @@ Placeholders in the URL, headers and body: `{kills} {assists} {damage} {placemen
 - Knocking an enemy down isn't seen live (the game has no counter for it on screen), so there's no event for it.
 - Kills, assists and damage are read from the counters under "squads left". A kill in the very last second of a match,
   with the counters gone before they're read, is missed.
+  So are more than 3 kills or assists in one second (that's taken as a misread: a missed effect beats a wrong one).
+- A call that waited over 10 s behind a receiver that hangs isn't sent any more.
 - Gaze Director is expected at `http://172.17.0.1:8931` (its default); change the address in the tab if yours differs.
   A preset's text box ("Stats") has to exist in Gaze Director under that name.
 - Settings and the token are in `webhooks.json` (not in git, readable by you only). The log shows a webhook's name and
