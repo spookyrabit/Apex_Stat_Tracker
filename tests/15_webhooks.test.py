@@ -47,7 +47,7 @@ assert [d for d, o in ((900, 0), (2100, 900), (2200, 2100)) if fires("damage", "
 assert [p for p in range(1, 7) if fires("placement", "top 3", p)] == [1, 2, 3]
 assert W.check(W.new_hook("x", "death", URL, condition="every 2"))
 assert W.check(W.new_hook("x", "kill", URL, condition="soon"))
-for bad in ("file:///etc/passwd", "ftp://host/x", "ws://host", "host:80"):
+for bad in ("file:///etc/passwd", "ftp://host/x", "ws://host", "host:80", "http://me:pass@host/x"):
     assert W.check(W.new_hook("x", "kill", bad)), bad
 
 # presets: added switched off, valid, the token only as its mark
@@ -165,6 +165,14 @@ for _ in range(50):
 assert time.monotonic() - started < 0.1
 assert small.queue.qsize() <= 4 and sum("too many waiting" in s for s in said) <= 2
 
+# ...and what waited too long behind it isn't sent any more
+late = W.Sender(timeout=0.3, stale=0.1, say=said.append)
+del said[:], got[:]
+late.put(slow)
+late.put(W.build(W.new_hook("late", "kill", URL + "/x"), {}, data))
+late.queue.join()
+assert got == [] and "'late' not sent" in said[-1], said
+
 # the command line never prints the token or a URL's path
 W.CONFIG_FILE = path
 out = io.StringIO()
@@ -172,8 +180,20 @@ with contextlib.redirect_stdout(out):
     W.main(["list"])
 assert TOKEN not in out.getvalue() and "secret-path" not in out.getvalue()
 
-# a broken file sends nothing and doesn't raise
+# a secret in the URL (Discord, n8n) isn't logged when the receiver repeats it
+hook = W.new_hook("n8n", "kill", URL + "/hook/0123456789abcdef-SECRET?key=qwerty", "hi")
+for reply in ("POST hook/0123456789abcdef-SECRET is not registered", "no hook 0123456789abcdef-SECRET", "bad key qwerty"):
+    answers[:] = [(404, {"error": reply})]
+    line = W.test_hook(hook, data)
+    assert "404" in line and "SECRET" not in line and "qwerty" not in line, line
+
+# a broken file sends nothing, doesn't raise, and isn't written over
 path.write_text("{ not json")
 assert not disp.active()
+try:
+    W.save(data, path)
+    raise SystemExit("saved over a file that doesn't read")
+except ValueError:
+    assert path.read_text() == "{ not json"
 server.shutdown()
 print("ok")

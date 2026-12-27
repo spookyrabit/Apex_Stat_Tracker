@@ -25,7 +25,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import quote, urlsplit
+from urllib.parse import parse_qsl, quote, unquote, urlsplit
 
 CONFIG_FILE = Path(__file__).parent / "webhooks.json"
 # Gaze Director's default address (it listens on the docker0 address unless that fails, then 127.0.0.1)
@@ -35,6 +35,7 @@ TIMEOUT = 3.0                    # s per try
 RETRY_WAIT = 1.1                 # s before the one retry (Gaze Director refuses the same filter again within 1 s)
 RETRY_STATUS = (429, 502, 503, 504)
 QUEUE_SIZE = 32
+STALE_AFTER = 10.0               # s a call may wait behind a slow receiver: later it's not sent (too late on a stream)
 METHODS = ("POST", "GET", "PUT", "PATCH", "DELETE")
 
 # event -> (what it is, when it's known)
@@ -63,13 +64,16 @@ def load(path=None):
     path = Path(path or CONFIG_FILE)
     data = {"gaze_url": GAZE_URL, "gaze_token": "", "webhooks": []}
     try:
-        data.update(json.loads(path.read_text()))
+        kept = json.loads(path.read_text())
     except FileNotFoundError:
-        pass
-    return data
+        return data
+    if not isinstance(kept, dict):
+        raise ValueError("not a JSON object")
+    return {**data, **kept}
 
 def save(data, path=None):
     path = Path(path or CONFIG_FILE)
+    load(path)                   # (ValueError: a file with a typo in it isn't overwritten, its token would be gone)
     tmp = path.with_name(path.name + ".tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)     # (it holds tokens)
     with os.fdopen(fd, "w") as f:
@@ -109,6 +113,10 @@ def check(hook):
         return "the URL doesn't read"
     if parts.scheme not in ("http", "https") or not parts.hostname:
         return "the URL must start with http:// or https://"
+    if "@" in parts.netloc:
+        return "no name:password@ in the URL (use an Authorization header)"
+    if not isinstance(hook.get("headers") or {}, dict) or not isinstance(hook.get("body") or "", str):
+        return 'the headers must be {"Name": "value"} and the body a text'
     try:
         condition = parse_condition(hook.get("condition"))
         if float(hook.get("cooldown") or 0) < 0:
@@ -167,6 +175,13 @@ def origin(url):
     except ValueError:
         return "?"
 
+def url_secrets(url):
+    """The parts of a URL that can be a secret (Discord's and n8n's webhook paths are), as a receiver may repeat them."""
+    parts = urlsplit(url)
+    whole = [parts.path.strip("/"), parts.query, *(v for _, v in parse_qsl(parts.query))]
+    found = [s for s in whole if len(s) >= 6] + [s for s in parts.path.split("/") if len(s) >= 16]
+    return found + [unquote(s) for s in found]
+
 def build(hook, values, data):
     """The call to make: {"name", "method", "url", "headers", "body" (bytes or None), "secrets"}."""
     url = fill(hook["url"], values, lambda v: quote(str(v), safe=""))
@@ -188,7 +203,7 @@ def build(hook, values, data):
     secrets = [v for v in list(headers.values()) + [data.get("gaze_token", "")] if len(v) >= 6]
     secrets += [v.split(" ", 1)[1] for v in secrets if v.lower().startswith("bearer ")]
     return {"name": hook["name"], "method": hook["method"], "url": url, "headers": headers, "body": body,
-            "secrets": secrets}
+            "secrets": secrets + url_secrets(url)}
 
 def merge_timed(calls):
     """One event setting off Gaze Director's same timed filter twice (win and top 3 both give the Crown): only the
@@ -269,9 +284,9 @@ def log(text):
 class Sender:
     """Its own thread and a small queue, so a slow or missing receiver never holds up the capture."""
 
-    def __init__(self, size=QUEUE_SIZE, timeout=TIMEOUT, wait=RETRY_WAIT, say=log):
-        self.queue = queue.Queue(maxsize=size)
-        self.timeout, self.wait, self.say = timeout, wait, say
+    def __init__(self, size=QUEUE_SIZE, timeout=TIMEOUT, wait=RETRY_WAIT, say=log, stale=STALE_AFTER):
+        self.queue = queue.Queue(maxsize=size)       # (when it was put in, call)
+        self.timeout, self.wait, self.say, self.stale = timeout, wait, say, stale
         self.down = set()             # addresses that don't answer: said once, then quiet until they do
         self.refused = {}             # webhook name -> the last refusal logged for it
         self.full = False
@@ -282,7 +297,7 @@ class Sender:
             self.thread = threading.Thread(target=self.run, daemon=True, name="webhooks")
             self.thread.start()
         try:
-            self.queue.put_nowait(call)
+            self.queue.put_nowait((time.monotonic(), call))
             self.full = False
         except queue.Full:
             if not self.full:
@@ -291,9 +306,12 @@ class Sender:
 
     def run(self):
         while True:
-            call = self.queue.get()
+            put, call = self.queue.get()
             try:
-                self.deliver(call)
+                if time.monotonic() - put > self.stale:
+                    self.say(f"Webhook '{call['name']}' not sent: it waited over {self.stale:g} s")
+                else:
+                    self.deliver(call)
             except Exception as e:
                 self.say(f"Webhook '{call['name']}' failed: {e.__class__.__name__}")
             finally:
@@ -355,7 +373,8 @@ class Dispatcher:
 
     def uses(self, *names):
         """Does any switched-on webhook use one of these placeholders?"""
-        return any("{%s}" % n in (h.get("url", "") + h.get("body", "")) for h in self.hooks for n in names)
+        return any("{%s}" % n in " ".join([h["url"], h.get("body") or "", *map(str, (h.get("headers") or {}).values())])
+                   for h in self.hooks for n in names)
 
     def emit(self, events, info=None):
         """Events that happened at the same moment. `info`: match-wide values ({legend}, {map}, {mode}...)."""

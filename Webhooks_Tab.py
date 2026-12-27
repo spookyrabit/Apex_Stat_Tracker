@@ -171,8 +171,14 @@ class WebhooksTab(ttk.Frame):
         self.said.configure(text=text)
 
     def save(self):
-        Webhooks.save(self.data)
+        """Written? (Not over a file that doesn't read.)"""
+        try:
+            Webhooks.save(self.data)
+        except (ValueError, OSError) as e:
+            self.say(f"Not saved: {Webhooks.CONFIG_FILE.name}: {e}")
+            return False
         self.reload()
+        return True
 
     def save_gaze(self):
         url = self.url.get().strip().rstrip("/")
@@ -187,8 +193,8 @@ class WebhooksTab(ttk.Frame):
         if self.token.get().strip():
             self.data["gaze_token"] = self.token.get().strip()
         self.token.delete(0, "end")
-        self.save()
-        self.say("Saved.")
+        if self.save():
+            self.say("Saved.")
 
     def add_preset(self):
         key = self.presets.get(self.preset.get())
@@ -196,8 +202,8 @@ class WebhooksTab(ttk.Frame):
             self.say("Pick a preset first.")
             return
         added = Webhooks.add_preset(self.data, key, self.box.get().strip() or "Stats")
-        self.save()
-        self.say(f"Added, switched off: {', '.join(added)}. Test them, then On / off." if added else "Already there.")
+        if self.save():
+            self.say(f"Added, switched off: {', '.join(added)}. Test them, then On / off." if added else "Already there.")
 
     def chosen(self):
         picked = self.table.selection()
