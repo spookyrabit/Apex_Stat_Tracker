@@ -111,4 +111,20 @@ with tempfile.TemporaryDirectory() as tmp:
     t = tracker_on(tmp, S.VideoSource.__new__(S.VideoSource), 1)
     t.watch_replay(None, when)
     assert "no OBS" in saved(t)["note"], saved(t)
+
+    # Webhooks on: told the place once (also with clips off), and their failing doesn't stop the clip
+    told = []
+    stub = Obj(active=lambda: True, placement=lambda m, place, at: told.append(place), broken=set())
+    top, S.REPLAY_TOP = S.REPLAY_TOP, 0
+    t = tracker_on(tmp, obs_source(FakeOBS()), 5)
+    t.events = stub
+    t.watch_replay(None, when)
+    t.watch_replay(None, when)
+    assert told == [5] and t.source.client.saves == 0, told
+    S.REPLAY_TOP = top
+    client = FakeOBS()
+    t = tracker_on(tmp, obs_source(client), 1)
+    t.events = Obj(active=lambda: True, placement=lambda *a: 1 / 0, broken=set())
+    t.watch_replay(None, when)
+    assert client.saves == 1 and t.events.broken == {"placement"}
 print("ok")

@@ -287,13 +287,14 @@ class Match:
 class Tracker:
     """Turns a stream of per-frame screen guesses into saved screenshots."""
 
+    events = None             # Live_Events.LiveEvents: webhooks on kills, deaths... (set for the live capture only)
+
     def __init__(self, classifier, source, verbose=False, extract=True, live=None):
         self.classifier = classifier
         self.source = source
         self.verbose = verbose
         self.extract = extract        # read the stats out once a match's summary is done
         self.live = live              # Match_Map.LiveMap: keeps "Latest Match Map.png" current mid-match
-        self.events = None            # Live_Events.LiveEvents: webhooks on kills, deaths... (live capture only)
         self.config = classifier.config
         self.match = None
         self.screen = None
