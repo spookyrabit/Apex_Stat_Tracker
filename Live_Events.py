@@ -3,7 +3,7 @@ What happens to you in a match, seen while it's being played, for the webhooks (
 
 Read from the full-size frame, once a second:
   - the counter row under "squads left": kills, assists, damage (each icon found, the digits right of it read)
-  - "BLEEDING OUT" over your squad panel: knocked
+  - the red cross beside your squad panel: knocked
   - "Show Player Banner" along the bottom (death camera / watching a teammate): dead
 plus, from Stat_Capture: the match starting, the stats screen (match over) and the place on its banner.
 
@@ -23,14 +23,15 @@ STATE_FILE = "live_events.json"
 SAMPLE_SECONDS = 1.0
 # Boxes are [x1, y1, x2, y2] in 1920x1080 pixels
 COUNTER_ROW = (1440, 90, 1860, 126)
-KNOCKED_BOX = (80, 915, 260, 975)
+KNOCKED_BOX = (420, 930, 480, 1010)
 DEATH_BOX = (100, 1025, 520, 1080)
-# icon -> (match score it needs, width of the digits to its right)
-COUNTERS = {"kills": (0.75, 30), "assists": (0.75, 36), "damage": (0.75, 66)}
+# icon -> (match score it needs, where its digits start / end, from the icon's left edge). The damage icon's template
+# stops short of its burst, so its digits start a little further on
+COUNTERS = {"kills": (0.75, 24, 54), "assists": (0.75, 31, 67), "damage": (0.75, 29, 92)}
 TEXT_MATCH = 0.8
 MAX_STEP = {"kills": 15, "assists": 15, "damage": 3000}    # more in one go is a misread
 ALIVE_AGAIN_SECONDS = 5        # in game with no death prompt this long: respawned
-UP_AGAIN_SECONDS = 3           # no "BLEEDING OUT" this long: picked up (the next knock is a new one)
+UP_AGAIN_SECONDS = 3           # no red cross this long: picked up (the next knock is a new one)
 
 # ---------------------------
 # READING THE FRAME
@@ -73,12 +74,12 @@ class HudReader:
         """{"kills": n, ...} for the counters on screen (none before your first damage)."""
         frame = self.full_hd(frame)
         out = {}
-        for name, (need, width) in COUNTERS.items():
+        for name, (need, start, end) in COUNTERS.items():
             score, x, y = self.find(frame, name, COUNTER_ROW)
             if score < need:
                 continue
-            h, w = self.templates[name].shape
-            digits = crop(frame, (x + w, y - 2, x + w + width, y + h + 2))
+            h = self.templates[name].shape[0]
+            digits = crop(frame, (x + start, y - 2, x + end, y + h + 2))
             value = self.number(self.read_line(digits))
             if value is not None:
                 out[name] = value
