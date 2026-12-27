@@ -63,17 +63,24 @@ class HookDialog(tk.Toplevel):
         self.condition = entry(4, "Condition", hook.get("condition", ""))
         ttk.Label(self, text='blank, "every 3", "over 1000", "at least 5", "top 3"', foreground="#9a9a9a").grid(
             row=5, column=1, sticky="w")
-        self.method = row(6, "Method", ttk.Combobox(self, state="readonly", values=Webhooks.METHODS))
+        modes = ttk.Frame(self)
+        self.mode_picks = {m: tk.BooleanVar(value=m in (hook.get("modes") or [])) for m in Webhooks.GAME_MODES}
+        for i, (mode, var) in enumerate(self.mode_picks.items()):
+            ttk.Checkbutton(modes, text=mode, variable=var).grid(row=0, column=i, padx=(0, 10))
+        row(6, "Game mode", modes)
+        ttk.Label(self, text="none ticked = any game; ticked = only those modes (a game whose mode isn't known yet "
+                             "doesn't fire)", foreground="#9a9a9a").grid(row=7, column=1, sticky="w")
+        self.method = row(8, "Method", ttk.Combobox(self, state="readonly", values=Webhooks.METHODS))
         self.method.set(hook["method"])
-        self.url = entry(7, "URL", hook["url"])
-        self.headers = box(8, "Headers", shown_headers(hook.get("headers", {})), 3)
-        self.body = box(9, "Body", hook.get("body", ""), 5)
+        self.url = entry(9, "URL", hook["url"])
+        self.headers = box(10, "Headers", shown_headers(hook.get("headers", {})), 3)
+        self.body = box(11, "Body", hook.get("body", ""), 5)
         ttk.Label(self, text="Placeholders: {kills} {assists} {damage} {placement} {legend} {map} {mode} {event} "
-                             "{time}", foreground="#9a9a9a").grid(row=10, column=1, sticky="w")
-        self.cooldown = entry(11, "Cooldown (s)", str(hook.get("cooldown", 0)))
+                             "{time}", foreground="#9a9a9a").grid(row=12, column=1, sticky="w")
+        self.cooldown = entry(13, "Cooldown (s)", str(hook.get("cooldown", 0)))
 
         buttons = ttk.Frame(self)
-        buttons.grid(row=12, column=1, sticky="e", pady=(8, 0))
+        buttons.grid(row=14, column=1, sticky="e", pady=(8, 0))
         ttk.Button(buttons, text="Save", command=self.save).pack(side="left", padx=2)
         ttk.Button(buttons, text="Cancel", command=self.destroy).pack(side="left", padx=2)
         self.describe()
@@ -88,7 +95,8 @@ class HookDialog(tk.Toplevel):
                 self.name.get().strip(), self.event.get(), self.url.get().strip(),
                 self.body.get("1.0", "end-1c"), self.condition.get().strip(), self.method.get(),
                 read_headers(self.headers.get("1.0", "end-1c"), self.hook.get("headers", {})),
-                float(self.cooldown.get() or 0), self.enabled.get())
+                float(self.cooldown.get() or 0), self.enabled.get(),
+                modes=[m for m, var in self.mode_picks.items() if var.get()])
             why = Webhooks.check(hook)
             if not why and hook["name"] != self.hook["name"] and hook["name"] in self.names:
                 why = "there's already a webhook of that name"
@@ -128,7 +136,7 @@ class WebhooksTab(ttk.Frame):
         self.box.insert(0, "Stats")
         self.box.grid(row=2, column=1, padx=4, pady=(6, 0), sticky="w")
 
-        columns = {"on": ("On", 40), "name": ("Name", 220), "event": ("Event", 100), "condition": ("Condition", 90),
+        columns = {"on": ("On", 40), "name": ("Name", 220), "event": ("Event", 150), "condition": ("Condition", 90),
                    "method": ("Method", 60), "to": ("To", 220), "body": ("Body", 300)}
         self.table = ttk.Treeview(self, columns=list(columns), show="headings", height=12, selectmode="browse")
         for key, (title, width) in columns.items():
@@ -163,7 +171,7 @@ class WebhooksTab(ttk.Frame):
         self.table.delete(*self.table.get_children())
         for h in self.data["webhooks"]:
             self.table.insert("", "end", iid=h["name"], values=(
-                "yes" if h.get("enabled") else "", h["name"], h["event"], h.get("condition", ""), h["method"],
+                "yes" if h.get("enabled") else "", h["name"], Webhooks.rule(h), h.get("condition", ""), h["method"],
                 Webhooks.origin(h["url"]), h.get("body", "")))
         self.table.selection_set([c for c in chosen if self.table.exists(c)])
 

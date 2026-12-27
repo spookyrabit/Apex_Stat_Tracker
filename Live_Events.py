@@ -286,8 +286,9 @@ class LiveEvents:
             self.emit(events)
 
     def read_info(self, match):
-        """{legend} and {mode} from the legend select shots, read on the side (OCR, a second or two)."""
-        if not self.dispatcher.uses("legend", "mode", "map"):
+        """{legend} and {mode} from the legend select shots, read on the side (OCR, a second or two). Until it's done
+        the mode is unknown: webhooks limited to a game mode don't fire (Webhooks.fits_mode)."""
+        if not (self.dispatcher.uses("legend", "mode", "map") or self.dispatcher.mode_rules()):
             return
         info, folder, events = self.info, match.folder, list(match.events)
 
