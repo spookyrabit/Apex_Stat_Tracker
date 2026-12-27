@@ -23,7 +23,7 @@ class Reader:
         return self.is_knocked
 
 fired = []
-dispatcher = types.SimpleNamespace(active=lambda: True, uses=lambda *names: False,
+dispatcher = types.SimpleNamespace(active=lambda: True, uses=lambda *names: False, mode_rules=lambda: False,
                                    emit=lambda events, info: fired.extend(events))
 tmp = Path(tempfile.mkdtemp())
 clock = [datetime(2026, 1, 1, 12, 0, 0)]
