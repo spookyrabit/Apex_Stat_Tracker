@@ -37,6 +37,13 @@ RETRY_STATUS = (429, 502, 503, 504)
 QUEUE_SIZE = 32
 STALE_AFTER = 10.0               # s a call may wait behind a slow receiver: later it's not sent (too late on a stream)
 METHODS = ("POST", "GET", "PUT", "PATCH", "DELETE")
+# The game modes a webhook can be limited to (the names Extract_Stats.MODES reads off the legend select screen). Mixtape's
+# Control / Gun Run / Team Deathmatch call nothing at all, so they're not offered
+GAME_MODES = ("Ranked", "Trios", "Duos", "Wildcard", "Bot Royale")
+NOT_RANKED = "Not Ranked"        # a rule for every other game, also a new or unread mode
+MODE_CHOICES = GAME_MODES + (NOT_RANKED,)
+MIXTAPE_MODES = ("Control", "Gun Run", "Team Deathmatch", "Mixtape")          # not even "Not Ranked" fires in these
+NO_MODE_EVENTS = ("match_start",)    # they come before the mode is read, so they can't have a game mode rule
 
 # event -> (what it is, when it's known)
 EVENTS = {
@@ -83,9 +90,25 @@ def save(data, path=None):
 def find(data, name):
     return next((h for h in data["webhooks"] if h["name"] == name), None)
 
-def new_hook(name, event, url, body="", condition="", method="POST", headers=None, cooldown=0, enabled=False):
+def new_hook(name, event, url, body="", condition="", method="POST", headers=None, cooldown=0, enabled=False,
+             modes=()):
+    """`modes`: game modes it's limited to (none = any game). Older webhooks.json files have no "modes": any game."""
     return {"name": name, "enabled": enabled, "event": event, "condition": condition, "method": method,
-            "url": url, "headers": dict(headers or {}), "body": body, "cooldown": cooldown}
+            "url": url, "headers": dict(headers or {}), "body": body, "cooldown": cooldown, "modes": list(modes or [])}
+
+def rule(hook):
+    """What sets the webhook off, as the Webhooks tab and `list` show it: "Win · Ranked", "Kill", ..."""
+    text = hook["event"].replace("_", " ").capitalize()
+    modes = hook.get("modes") or []
+    if not isinstance(modes, list):          # (typed by hand: check() says what's wrong with it)
+        modes = [modes]
+    return f"{text} · {', '.join(map(str, modes))}" if modes else text
+
+def fits_mode(hook, mode):
+    """A webhook limited to some game modes fires only in a game whose mode is picked, so a mode not known ("") never
+    sets off a Ranked one. "Not Ranked" is every game not read as Ranked (unknown ones too), Mixtape's aside."""
+    modes = hook.get("modes") or []
+    return not modes or mode in modes or (NOT_RANKED in modes and mode != "Ranked" and mode not in MIXTAPE_MODES)
 
 def parse_condition(text):
     """"" / "every 3" / "over 1000" / "at least 3" / "at most 3" (also "top 3") -> (kind, number) or None.
@@ -123,6 +146,11 @@ def check(hook):
             return "the cooldown can't be negative"
     except ValueError as e:
         return str(e)
+    modes = hook.get("modes") or []
+    if not isinstance(modes, list) or any(m not in MODE_CHOICES for m in modes):
+        return f"game mode must be any or some of: {', '.join(MODE_CHOICES)}"
+    if modes and hook["event"] in NO_MODE_EVENTS:
+        return f"a {hook['event']} can't have a game mode rule (the mode isn't read yet)"
     if condition and hook["event"] not in COUNTED:
         return f"a {hook['event']} has no number for a condition"
     if condition and hook["event"] == "placement" and condition[0] == "every":
@@ -371,6 +399,11 @@ class Dispatcher:
         self.refresh()
         return bool(self.hooks)
 
+    def mode_rules(self):
+        """Does a switched-on webhook pick game modes (so the game's mode has to be read)?"""
+        self.refresh()
+        return any(h.get("modes") for h in self.hooks)
+
     def uses(self, *names):
         """Does any switched-on webhook use one of these placeholders?"""
         return any("{%s}" % n in " ".join([h["url"], h.get("body") or "", *map(str, (h.get("headers") or {}).values())])
@@ -385,7 +418,7 @@ class Dispatcher:
                       "time": datetime.now().strftime("%H:%M:%S"), **(info or {}),
                       **{k: v for k, v in event.items() if k != "old"}}
             for hook in self.hooks:
-                if not matches(hook, event):
+                if not matches(hook, event) or not fits_mode(hook, values["mode"]):
                     continue
                 last = self.last_sent.get(hook["name"])
                 if last is not None and now - last < float(hook.get("cooldown") or 0):
@@ -419,23 +452,32 @@ def presets(url=GAZE_URL, box="Stats"):
     auth = {"Authorization": f"Bearer {TOKEN_MARK}"}
     name = quote(box, safe="")
 
-    def hook(title, event, path, body, condition=""):
-        return new_hook(title, event, url + path, json.dumps(body) if body else "", condition, headers=auth)
+    def hook(title, event, path, body, condition="", modes=()):
+        return new_hook(title, event, url + path, json.dumps(body) if body else "", condition, headers=auth,
+                        modes=modes)
 
-    def timed(title, event, filter_name, seconds, condition=""):
-        return hook(title, event, "/filters/timed", {"filter": filter_name, "duration": seconds}, condition)
+    def timed(title, event, filter_name, seconds, condition="", modes=()):
+        return hook(title, event, "/filters/timed", {"filter": filter_name, "duration": seconds}, condition, modes)
 
-    def words(title, event, text):
-        return hook(title, event, f"/textbox/{name}/text", {"text": text})
+    def words(title, event, text, modes=()):
+        return hook(title, event, f"/textbox/{name}/text", {"text": text}, modes=modes)
+
+    not_ranked = (NOT_RANKED,)                  # the Crown's win: Ranked has its own presets
+    ranked = ("Ranked",)
 
     return {
         "kill-surprise": ("On a kill: \"Surprise !!\" for 5 s", [timed("Kill: Surprise !!", "kill", "Surprise !!", 5)]),
         "top3-crown": ("Top 3 finish: Crown for 30 s",
                        [timed("Top 3: Crown", "placement", "Crown", 30, "top 3")]),
         "death-x-eyes": ("When you die: X eyes for 4 s", [timed("Death: X eyes", "death", "X eyes", 4)]),
-        "win": (f"Win: Crown for 60 s and CHAMPION in text box '{box}'",
-                [timed("Win: Crown", "win", "Crown", 60), words("Win: CHAMPION text", "win", "CHAMPION"),
-                 timed("Win: show the box", "win", box, 60)]),
+        "win": (f"Win (not Ranked): Crown for 60 s and CHAMPION in text box '{box}'",
+                [timed("Win: Crown", "win", "Crown", 60, modes=not_ranked),
+                 words("Win: CHAMPION text", "win", "CHAMPION", modes=not_ranked),
+                 timed("Win: show the box", "win", box, 60, modes=not_ranked)]),
+        "ranked-king-look": ("Ranked win: \"King look\" for 60 s",
+                             [timed("Ranked win: King look", "win", "King look", 60, modes=ranked)]),
+        "ranked-badge-rain": ("Ranked win: \"Picture rain\" (Apex Predator badges) for 20 s",
+                              [timed("Ranked win: badge rain", "win", "Picture rain", 20, modes=ranked)]),
         "knocked-crack": ("Knocked down: Screen crack for 5 s",
                           [timed("Knocked: Screen crack", "knocked", "Screen crack", 5)]),
         "streak-demon": ("Every 3rd kill in a match: Demon eyes for 10 s",
@@ -478,7 +520,7 @@ def main(argv=None):
             print(f"{key:14} {what}")
     elif args.command == "list":
         for h in data["webhooks"]:
-            print(f"{'on ' if h.get('enabled') else 'off'}  {h['name']:28} {h['event']:12} "
+            print(f"{'on ' if h.get('enabled') else 'off'}  {h['name']:28} {rule(h):22} "
                   f"{h.get('condition') or '':10} {h['method']} {origin(h['url'])}")
         print(f"Gaze Director: {data['gaze_url']}, token {'set' if data['gaze_token'] else 'NOT set'}")
     elif args.command == "token":

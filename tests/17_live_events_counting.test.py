@@ -23,7 +23,7 @@ class Reader:
         return self.is_knocked
 
 fired = []
-dispatcher = types.SimpleNamespace(active=lambda: True, uses=lambda *names: False,
+dispatcher = types.SimpleNamespace(active=lambda: True, uses=lambda *names: False, mode_rules=lambda: False,
                                    emit=lambda events, info: fired.extend(events))
 tmp = Path(tempfile.mkdtemp())
 clock = [datetime(2026, 1, 1, 12, 0, 0)]
@@ -108,4 +108,28 @@ assert stats_screen(new_match("d"), 3) == ["match_end", "placement"]
 mixtape = new_match("e")
 mixtape.jumped_at = None
 assert stats_screen(mixtape, 2) == []
+
+# the legend select read is asked once a match: at its start, and after a restart that lost it (not when it was kept)
+asked = []
+reading = types.SimpleNamespace(active=lambda: True, uses=lambda *names: False, mode_rules=lambda: True,
+                                emit=lambda events, info: None)
+
+class Reading(L.LiveEvents):
+    def read_info(self, match):
+        asked.append(match.folder.name)
+        self.asked = True
+
+events, reader.shown, reader.is_knocked = Reading(reading, reader), {}, False
+match = new_match("read")
+play(match, 3)
+assert asked == ["read"], asked
+events = Reading(reading, reader)                                  # restarted before the read was done
+play(match, 3)
+assert asked == ["read", "read"], asked
+(match.folder / L.INFO_FILE).write_text('{"mode": "Ranked"}')
+events = Reading(reading, reader)                                  # restarted after it: taken from the folder
+play(match, 3)
+assert asked == ["read", "read"] and events.info == {"mode": "Ranked"}, (asked, events.info)
+play(new_match("next"), 3)                                         # nothing carried into the next match
+assert asked[-1] == "next" and events.info == {}, (asked, events.info)
 print("ok")
