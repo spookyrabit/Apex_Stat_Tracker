@@ -1,0 +1,304 @@
+"""
+What happens to you in a match, seen while it's being played, for the webhooks (Webhooks.py).
+
+Read from the full-size frame, once a second:
+  - the counter row under "squads left": kills, assists, damage (each icon found, the digits right of it read)
+  - the red cross beside your squad panel: knocked
+  - "Show Player Banner" along the bottom (death camera / watching a teammate): dead
+plus, from Stat_Capture: the match starting, the stats screen (match over) and the place on its banner.
+
+What has fired is kept in the match folder (live_events.json), so a kill seen on many frames, or a restart of the
+capture mid-match, never fires twice. Does nothing at all while no webhook is switched on.
+"""
+import json
+import os
+import threading
+from pathlib import Path
+
+import cv2
+
+from Screen_Detection import REFERENCES_FOLDER, crop
+
+STATE_FILE = "live_events.json"
+SAMPLE_SECONDS = 1.0
+# Boxes are [x1, y1, x2, y2] in 1920x1080 pixels
+COUNTER_ROW = (1440, 90, 1860, 126)
+KNOCKED_BOX = (420, 930, 480, 1010)
+DEATH_BOX = (100, 1025, 520, 1080)
+# icon -> (match score it needs, where its digits start / end, from the icon's left edge). The damage icon's template
+# stops short of its burst, so its digits start a little further on
+COUNTERS = {"kills": (0.75, 24, 54), "assists": (0.75, 31, 67), "damage": (0.75, 29, 92)}
+TEXT_MATCH = 0.8
+SAME_DIGITS = 3              # this few pixels of the digits' black-and-white picture changed: same number, not read again
+# More than this in one go never fires: a misread (an assist "1" and the edge left of it read "21", "71"), or a counter
+# that was out of sight for a while. Held for RESYNC_READS reads running, it's taken as the number, quietly
+MAX_STEP = {"kills": 3, "assists": 3, "damage": 1000}
+RESYNC_READS = 10
+ALIVE_AGAIN_SECONDS = 5        # in game with no death prompt this long: respawned
+UP_AGAIN_SECONDS = 3           # no red cross this long: picked up (the next knock is a new one)
+
+# ---------------------------
+# READING THE FRAME
+# ---------------------------
+
+class HudReader:
+    def __init__(self, read_line=None):
+        self.templates = {name: cv2.imread(str(REFERENCES_FOLDER / f"live__{name}.png"), cv2.IMREAD_GRAYSCALE)
+                          for name in (*COUNTERS, "knocked", "death")}
+        self._read_line = read_line
+        self.last = {}               # counter -> (its digits in black and white, what they read)
+
+    def read_line(self, image):
+        if self._read_line is None:
+            from Extract_Stats import read_line
+            self._read_line = read_line
+        return self._read_line(image)
+
+    @staticmethod
+    def full_hd(frame):
+        if frame.shape[1] != 1920:
+            frame = cv2.resize(frame, (1920, round(1920 * frame.shape[0] / frame.shape[1])))
+        return frame
+
+    def find(self, frame, name, box):
+        """(score, x, y) of the best spot for a template inside a box."""
+        region = cv2.cvtColor(crop(frame, box), cv2.COLOR_BGR2GRAY)
+        ref = self.templates[name]
+        if ref is None or region.std() < 4:
+            return 0.0, 0, 0
+        _, score, _, spot = cv2.minMaxLoc(cv2.matchTemplate(region, ref, cv2.TM_CCOEFF_NORMED))
+        return score, box[0] + spot[0], box[1] + spot[1]
+
+    def knocked(self, frame):
+        return self.find(self.full_hd(frame), "knocked", KNOCKED_BOX)[0] >= TEXT_MATCH
+
+    def dead(self, frame):
+        return self.find(self.full_hd(frame), "death", DEATH_BOX)[0] >= TEXT_MATCH
+
+    def counters(self, frame, anew=()):
+        """{"kills": n, ...} for the counters on screen (none before your first damage). `anew`: the ones to read again
+        even if their digits look the same (a second opinion, not the first one repeated)."""
+        frame = self.full_hd(frame)
+        out = {}
+        for name, (need, start, end) in COUNTERS.items():
+            score, x, y = self.find(frame, name, COUNTER_ROW)
+            if score < need:
+                continue
+            h = self.templates[name].shape[0]
+            digits = crop(frame, (x + start, y - 2, x + end, y + h + 2))
+            if name in anew:
+                self.last.pop(name, None)
+            value = self.value(name, digits)
+            if value is not None:
+                out[name] = value
+        return out
+
+    def value(self, name, digits):
+        """The number in a counter's digit crop; OCR only when the digits have changed (it's most of the work)."""
+        white = cv2.cvtColor(digits, cv2.COLOR_BGR2GRAY) > 190
+        seen = self.last.get(name)
+        if seen and seen[0].shape == white.shape and (seen[0] != white).sum() <= SAME_DIGITS:
+            return seen[1]
+        text = self.read_line(digits)
+        value = self.number(text)
+        if value is not None or not text:         # (not a number, "#1" or "V": looked at again next time)
+            self.last[name] = (white, value)
+        return value
+
+    @staticmethod
+    def number(text):
+        from Extract_Stats import DIGIT_FIXES
+        text = text.translate(DIGIT_FIXES).strip("/\\|-_.,")
+        digits = ""
+        for c in text:                       # leading digits only: the box's slanted edge can read as a stroke
+            if not c.isdigit():
+                break
+            digits += c
+        return int(digits) if digits and len(digits) <= 5 else None
+
+# ---------------------------
+# EVENTS
+# ---------------------------
+
+class LiveEvents:
+    """Stat_Capture calls these; `dispatcher` (Webhooks.Dispatcher) gets the events."""
+
+    def __init__(self, dispatcher, reader=None, live=None):
+        self.dispatcher = dispatcher
+        self.reader = reader or HudReader()
+        self.live = live              # Match_Map.LiveMap, for {map}
+        self.folder = None
+        self.state = None
+        self.info = {}
+        self.broken = set()
+
+    def active(self):
+        return self.dispatcher.active()
+
+    # --- state ---
+
+    def open(self, match, when):
+        """The match's state (read back after a restart)."""
+        if match.folder == self.folder:
+            return
+        self.folder, self.info = match.folder, {}
+        self.candidate, self.confirm, self.last_sample = {}, False, None
+        self.far = {}                # counter -> (a value too far on to fire, reads running)
+        self.knock_seen = self.alive_since = None
+        try:
+            self.state = json.loads((match.folder / STATE_FILE).read_text())
+        except (OSError, ValueError):
+            # Nothing kept: a match only just under way counts from zero; one joined half way (webhooks switched on
+            # mid-match) takes what's on screen as already said
+            fresh = match.jumped_at is None or (when - match.jumped_at).total_seconds() < 10
+            self.state = {"kills": 0 if fresh else None, "assists": 0 if fresh else None,
+                          "damage": 0 if fresh else None, "knocked": False, "dead": False,
+                          "fired": [] if fresh else ["match_start"], "adopt": not fresh}
+
+    def write(self):
+        tmp = self.folder / (STATE_FILE + ".tmp")
+        tmp.write_text(json.dumps(self.state))
+        os.replace(tmp, self.folder / STATE_FILE)
+
+    def emit(self, events):
+        if not events:
+            return
+        info = dict(self.info, match=self.folder.name)
+        if self.live and self.live.last_map:
+            info.setdefault("map", self.live.last_map)
+        for e in events:
+            for name in ("kills", "assists", "damage"):
+                if name not in e and self.state.get(name) is not None:
+                    e[name] = self.state[name]
+        self.dispatcher.emit(events, info)
+
+    def once(self, key):
+        if key in self.state["fired"]:
+            return False
+        self.state["fired"].append(key)
+        self.write()
+        return True
+
+    # --- from the capture ---
+
+    def look(self, grab, when, screen, match):
+        """Every poll. `grab()` gives the full-size frame (only asked for once a second)."""
+        if match is None or match.finished or not self.active():
+            return
+        self.open(match, when)
+        if screen in ("dropship", "in_game") and self.once("match_start"):
+            self.read_info(match)
+            self.emit([{"event": "match_start"}])
+        if match.jumped_at is None and screen != "in_game":
+            return
+        # (the last death is often on screen for one poll only before the stats screen: looked at straight away)
+        just_died = screen == "spectate" and not self.state["dead"]
+        if not self.confirm and not just_died and self.last_sample and when.second == self.last_sample.second \
+                and (when - self.last_sample).total_seconds() < SAMPLE_SECONDS:
+            return
+        self.last_sample, self.confirm = when, False       # (on the second, so the minimap's grab is shared)
+        frame = grab()
+        events = []
+        dead = screen == "spectate" or self.reader.dead(frame)
+        knocked = not dead and self.reader.knocked(frame)
+        before = json.dumps(self.state)
+        if self.state.pop("adopt", False):
+            self.state["dead"], self.state["knocked"] = dead, knocked
+        if dead:
+            self.alive_since = None
+            if not self.state["dead"]:
+                self.state.update(dead=True, knocked=False)
+                events.append({"event": "death"})
+        elif self.state["dead"]:
+            if screen != "in_game":
+                self.alive_since = None
+            else:
+                self.alive_since = self.alive_since or when
+                if (when - self.alive_since).total_seconds() >= ALIVE_AGAIN_SECONDS:
+                    self.state["dead"] = False
+        if knocked:
+            self.knock_seen = when
+            if not self.state["knocked"] and not self.state["dead"]:
+                self.state["knocked"] = True
+                events.append({"event": "knocked"})
+        elif self.state["knocked"] and screen == "in_game":
+            self.knock_seen = self.knock_seen or when
+            if (when - self.knock_seen).total_seconds() >= UP_AGAIN_SECONDS:
+                self.state["knocked"] = False
+        if screen == "in_game" and not dead and not self.state["dead"]:       # (not a teammate's numbers)
+            events += self.count(self.reader.counters(frame, anew={*self.candidate, *self.far}))
+        if json.dumps(self.state) != before:
+            self.write()
+        self.emit(events)
+
+    def count(self, read):
+        """A counter's new value counts once two frames running read it (the second is grabbed straight away)."""
+        events = []
+        for name, value in read.items():
+            old = self.state[name]
+            if old is not None and value - old > MAX_STEP[name]:
+                self.candidate.pop(name, None)
+                before, reads = self.far.get(name, (value, 0))
+                reads = reads + 1 if 0 <= value - before <= MAX_STEP[name] else 1
+                self.far[name] = (value, reads)
+                if reads >= RESYNC_READS:
+                    del self.far[name]
+                    self.state[name] = value
+                continue
+            self.far.pop(name, None)
+            if old is not None and value <= old:
+                self.candidate.pop(name, None)
+                continue
+            if self.candidate.get(name) != value:
+                self.candidate[name] = value
+                self.confirm = True
+                continue
+            del self.candidate[name]
+            self.state[name] = value
+            if old is None:
+                continue
+            if name == "damage":
+                events.append({"event": "damage", "damage": value, "old": old})
+            else:
+                event = name[:-1]             # "kills" -> "kill": one each, so none is skipped
+                events += [{"event": event, name: n, "old": n - 1} for n in range(old + 1, value + 1)]
+        return events
+
+    # (a match whose battle royale HUD was never seen is a Mixtape game: "#2" there can be the last place, 2026-12-27
+    # 05:23's Gun Run would have got the top 3 Crown)
+
+    def match_over(self, match, when):
+        """The stats screen is up."""
+        if match.jumped_at is None or not self.active():
+            return
+        self.open(match, when)
+        if self.once("match_end"):
+            self.emit([{"event": "match_end"}])
+
+    def placement(self, match, place, when):
+        if place is None or match.jumped_at is None or not self.active():
+            return
+        self.open(match, when)
+        if self.once("placement"):
+            events = [{"event": "placement", "placement": place}]
+            if place == 1:
+                events.append({"event": "win", "placement": 1})
+            self.emit(events)
+
+    def read_info(self, match):
+        """{legend} and {mode} from the legend select shots, read on the side (OCR, a second or two)."""
+        if not self.dispatcher.uses("legend", "mode", "map"):
+            return
+        info, folder, events = self.info, match.folder, list(match.events)
+
+        def read():
+            try:
+                from Extract_Stats import is_me, read_legend_select
+                picks = read_legend_select(folder, events) or {}
+                mine = next((p for p in picks.get("squad", []) if is_me(p.get("name", ""))), {})
+                info.update({k: v for k, v in (("legend", mine.get("legend")), ("mode", picks.get("mode")),
+                                               ("map", picks.get("map"))) if v})
+            except Exception as e:
+                print(f"Webhooks: legend / mode not read ({e.__class__.__name__}: {e})")
+
+        threading.Thread(target=read, daemon=True, name="webhook-info").start()

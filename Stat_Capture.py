@@ -31,8 +31,10 @@ import cv2
 import numpy as np
 
 import Extract_Stats
+import Live_Events
 import Seasons
 import Sheet_Write
+import Webhooks
 from Screen_Detection import ScreenClassifier, to_detect, crop, scale_box, REFERENCES_FOLDER
 from obsws_python.error import OBSSDKError
 from websocket import WebSocketException
@@ -285,6 +287,8 @@ class Match:
 class Tracker:
     """Turns a stream of per-frame screen guesses into saved screenshots."""
 
+    events = None             # Live_Events.LiveEvents: webhooks on kills, deaths... (set for the live capture only)
+
     def __init__(self, classifier, source, verbose=False, extract=True, live=None):
         self.classifier = classifier
         self.source = source
@@ -352,6 +356,20 @@ class Tracker:
 
         if self.screen and seen == self.screen:
             self.during(frame, when)
+        self.tell("look", self.source.full, when, seen, self.match)
+
+    def tell(self, what, *args):
+        """Hand something to the webhooks' events. Nothing that goes wrong there may disturb the capture."""
+        if not self.events:
+            return
+        try:
+            getattr(self.events, what)(*args)
+        except ConnectionError:       # the full-size grab lost OBS: the main loop reconnects
+            raise
+        except Exception as e:
+            if what not in self.events.broken:
+                self.events.broken.add(what)
+                print(f"Webhooks: {what} failed ({e.__class__.__name__}: {e}); capture carries on")
 
     def keep_unknown(self, frame, when):
         """Between matches, keep the odd screen nothing recognised (Captures/.unknown/, newest UNKNOWN_KEEP):
@@ -692,6 +710,7 @@ class Tracker:
         if tab not in STATS_RANK:
             return
         self.stats_screen_seen()
+        self.tell("match_over", self.match, when)
         if tab == "SUMMARY":
             self.watch_replay(full, when)
         rank = STATS_RANK[tab]
@@ -729,7 +748,8 @@ class Tracker:
     def watch_replay(self, full, when):
         """A SUMMARY check: until the banner's placement reads (REPLAY_READS tries), then a win / top finish saves a clip."""
         m = self.match
-        if m.replay or m.replay_reads >= REPLAY_READS or REPLAY_TOP < 1:
+        webhooks = self.events is not None and self.events.active()      # (they want the place too)
+        if (m.replay and not webhooks) or m.replay_reads >= REPLAY_READS or (REPLAY_TOP < 1 and not webhooks):
             return
         m.replay_reads += 1
         placement = Extract_Stats.banner_placement(full)
@@ -738,7 +758,8 @@ class Tracker:
                 print(f"[{when:%H:%M:%S}] No placement read on the stats screen: no replay clip")
             return
         m.replay_reads = REPLAY_READS             # read: no more looks
-        if should_save_replay(placement):
+        self.tell("placement", m, placement, when)
+        if not m.replay and should_save_replay(placement):
             self.save_replay(placement, when)
 
     def save_replay(self, placement, when):
@@ -938,6 +959,7 @@ def main():
     import Match_Map
     cv2.setNumThreads(2)          # the live map shouldn't take over the CPU while you play
     tracker = Tracker(classifier, None, args.verbose, live=Match_Map.LiveMap())
+    tracker.events = Live_Events.LiveEvents(Webhooks.Dispatcher(), live=tracker.live)
     source = tracker.source = connect_obs(settings, idle=tracker.housekeeping)
     try:
         while True:

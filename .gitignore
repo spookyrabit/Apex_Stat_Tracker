@@ -47,3 +47,7 @@ Maps/*/end_zones.json
 Maps/*/layer_*
 *.npz
 tests/last_run.log
+
+# Webhooks and their token
+webhooks.json
+webhooks.json.tmp

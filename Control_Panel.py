@@ -50,6 +50,7 @@ import Movement
 import Screen_Notes
 import Seasons
 import Sheet_Write
+import Webhooks_Tab
 
 # ---------------------------
 # CONFIGURATION
@@ -2873,6 +2874,9 @@ class App(ttk.Frame):
         tabs.add(self.matches, text="  Matches  ")
         tabs.add(self.maps, text="  Maps  ")
         tabs.add(CaptureTab(tabs, self.watch), text="  Capture  ")
+        tabs.add(Webhooks_Tab.WebhooksTab(tabs, {"background": SURFACE, "foreground": TEXT_COLOUR,
+                                                 "insertbackground": TEXT_COLOUR, "relief": "flat",
+                                                 "highlightthickness": 0}), text="  Webhooks  ")
 
         self.games, self.loaded_mtime, self.loading = [], None, False
         self.results = queue.Queue()

@@ -184,6 +184,40 @@ the measured rings first).
 
 ---
 
+## Webhooks: make things happen on your stream
+
+The capture can call a webhook when something happens in a match: any `http` / `https` address, with ready-made
+ones for Gaze Director. Nothing is sent until you add one and switch it on. Set them up in the window's **Webhooks**
+tab or with `.venv/bin/python Webhooks.py --help`. After updating, restart the capture once
+(`./restart_capture.sh`); later changes to the webhooks are picked up by themselves.
+
+**On a kill, show "Surprise !!" for 5 seconds:**
+
+1. In Gaze Director: Settings > Webhook API > Enabled, then Copy token.
+2. In the window, Webhooks tab: paste the token, **Save**.
+3. Preset "On a kill: "Surprise !!" for 5 s" > **Add** (it starts off).
+4. Pick it, **Test** (the filter should show), then **On / off**.
+
+| Event | When it fires |
+|---|---|
+| `match_start`, `kill`, `assist`, `damage`, `knocked`, `death` | While you play, about 1 s after the screen shows it |
+| `match_end`, `placement`, `win` | When the stats screen comes up after the match |
+
+Conditions: `every 3` (every 3rd kill, or each 1000 damage with `every 1000`), `over 1000`, `at least 5`, `top 3`.
+Placeholders in the URL, headers and body: `{kills} {assists} {damage} {placement} {legend} {map} {mode} {event}
+{time}`. The cooldown is the least seconds between two calls of one webhook.
+
+- Knocking an enemy down isn't seen live (the game has no counter for it on screen), so there's no event for it.
+- Kills, assists and damage are read from the counters under "squads left". A kill in the very last second of a match,
+  with the counters gone before they're read, is missed.
+  So are more than 3 kills or assists in one second (that's taken as a misread: a missed effect beats a wrong one).
+- Mixtape games (Control, Gun Run, Team Deathmatch) call nothing: their places aren't battle royale ones.
+- A call that waited over 10 s behind a receiver that hangs isn't sent any more.
+- Gaze Director is expected at `http://172.17.0.1:8931` (its default); change the address in the tab if yours differs.
+  A preset's text box ("Stats") has to exist in Gaze Director under that name.
+- Settings and the token are in `webhooks.json` (not in git, readable by you only). The log shows a webhook's name and
+  host, never the token, and says a closed app only once.
+
 ## What you get
 
 ### The workbooks: one per season (`Apex Game Data S30.ods`, `Apex Game Data S31.ods`, ...)
