@@ -40,6 +40,10 @@ METHODS = ("POST", "GET", "PUT", "PATCH", "DELETE")
 # The game modes a webhook can be limited to (the names Extract_Stats.MODES reads off the legend select screen). Mixtape's
 # Control / Gun Run / Team Deathmatch call nothing at all, so they're not offered
 GAME_MODES = ("Ranked", "Trios", "Duos", "Wildcard", "Bot Royale")
+NOT_RANKED = "Not Ranked"        # a rule for every other game, also a new or unread mode
+MODE_CHOICES = GAME_MODES + (NOT_RANKED,)
+MIXTAPE_MODES = ("Control", "Gun Run", "Team Deathmatch", "Mixtape")          # not even "Not Ranked" fires in these
+NO_MODE_EVENTS = ("match_start",)    # they come before the mode is read, so they can't have a game mode rule
 
 # event -> (what it is, when it's known)
 EVENTS = {
@@ -96,13 +100,15 @@ def rule(hook):
     """What sets the webhook off, as the Webhooks tab and `list` show it: "Win · Ranked", "Kill", ..."""
     text = hook["event"].replace("_", " ").capitalize()
     modes = hook.get("modes") or []
-    return f"{text} · {', '.join(modes)}" if modes else text
+    if not isinstance(modes, list):          # (typed by hand: check() says what's wrong with it)
+        modes = [modes]
+    return f"{text} · {', '.join(map(str, modes))}" if modes else text
 
 def fits_mode(hook, mode):
-    """A webhook limited to some game modes fires only in a game whose mode is known and picked. A mode not known
-    yet ("") fires nothing: a missed effect is better than a wrong one on a stream."""
+    """A webhook limited to some game modes fires only in a game whose mode is picked, so a mode not known ("") never
+    sets off a Ranked one. "Not Ranked" is every game not read as Ranked (unknown ones too), Mixtape's aside."""
     modes = hook.get("modes") or []
-    return not modes or mode in modes
+    return not modes or mode in modes or (NOT_RANKED in modes and mode != "Ranked" and mode not in MIXTAPE_MODES)
 
 def parse_condition(text):
     """"" / "every 3" / "over 1000" / "at least 3" / "at most 3" (also "top 3") -> (kind, number) or None.
@@ -141,8 +147,10 @@ def check(hook):
     except ValueError as e:
         return str(e)
     modes = hook.get("modes") or []
-    if not isinstance(modes, list) or any(m not in GAME_MODES for m in modes):
-        return f"game mode must be any or some of: {', '.join(GAME_MODES)}"
+    if not isinstance(modes, list) or any(m not in MODE_CHOICES for m in modes):
+        return f"game mode must be any or some of: {', '.join(MODE_CHOICES)}"
+    if modes and hook["event"] in NO_MODE_EVENTS:
+        return f"a {hook['event']} can't have a game mode rule (the mode isn't read yet)"
     if condition and hook["event"] not in COUNTED:
         return f"a {hook['event']} has no number for a condition"
     if condition and hook["event"] == "placement" and condition[0] == "every":
@@ -454,7 +462,7 @@ def presets(url=GAZE_URL, box="Stats"):
     def words(title, event, text, modes=()):
         return hook(title, event, f"/textbox/{name}/text", {"text": text}, modes=modes)
 
-    not_ranked = tuple(m for m in GAME_MODES if m != "Ranked")      # the Crown's win: not Ranked (its own presets)
+    not_ranked = (NOT_RANKED,)                  # the Crown's win: Ranked has its own presets
     ranked = ("Ranked",)
 
     return {

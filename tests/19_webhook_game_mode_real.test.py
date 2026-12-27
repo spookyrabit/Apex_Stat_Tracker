@@ -1,6 +1,7 @@
 """Game-mode webhooks on real kept matches: the live mode read (Live_Events.read_info, the legend select screens of a
 match as they were recorded) gives the mode the stats say; a Ranked-only webhook fires in a Ranked game only, a
-Trios-only one in Trios only, an any-mode one in both, and a game whose mode isn't read fires only the any-mode one.
+Trios-only one in Trios only, an any-mode one in both, and a game whose mode isn't read fires the any-mode one and the
+Crown (not Ranked), no Ranked one; the read is kept for a restart.
 Win presets (King look / badge rain / the Crown) checked the same way. The read runs in place (no thread). RapidOCR:
 run under a memory cap. Skips when those matches aren't kept."""
 import json, shutil, sys, tempfile, types
@@ -22,6 +23,7 @@ if not all((f / "match.json").is_file() and (f / "stats.json").is_file() for f i
     sys.exit(0)
 
 assert W.GAME_MODES == tuple(E.MODES), "the webhook modes are the ones Extract_Stats reads"
+assert set(W.MIXTAPE_MODES) == set(E.KNOWN_MODES) - set(E.MODES)
 
 class Now:                       # the read_info thread, run where it's started: the mode is known when asked
     def __init__(self, target, daemon=None, name=None):
@@ -89,8 +91,13 @@ for name, want_mode in ((RANKED, "Ranked"), (TRIOS, "Trios"), (WILDCARD, "Wildca
     print(f"{want_mode} win: {got}")
 
 mode, got = win_calls(TRIOS, drop_legend=True)              # legend select not there: mode unknown
-assert mode == "" and got == ["Any win"], (mode, got)
+assert mode == "" and got == sorted(CROWN + ["Any win"]), (mode, got)
 print("unknown mode:", got)
+
+# the capture restarted mid-match: what was read is taken back from the match's folder, nothing read again
+again = L.LiveEvents(W.Dispatcher(tmp / "webhooks.json", Calls(), say=lambda text: None), reader=object())
+again.open(match_at(RANKED), datetime.now())
+assert again.info.get("mode") == "Ranked" and again.asked, again.info
 
 mode, got = win_calls(GUN_RUN, jumped=False)                # Mixtape: its place calls nothing at all
 assert got == [], got

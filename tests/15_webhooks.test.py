@@ -85,11 +85,11 @@ assert ("/filters/timed", {"filter": "Demon eyes", "duration": 10}) in sent
 assert ("/textbox/Stats/text", {"text": "3 kills"}) in sent
 assert all(h["Authorization"] == f"Bearer {TOKEN}" for _, h, _ in got)
 # win and top 3 give the Crown: only the longer one goes; the words go before the box is shown
-# (the Crown's win is for games that aren't Ranked: nothing while the mode is unknown, nothing in Ranked)
-# (the top 3 Crown, 30 s, still goes on any placement 1; the win's 60 s Crown and CHAMPION only outside Ranked)
+# (the top 3 Crown, 30 s, goes on any placement 1; the win's 60 s Crown and CHAMPION in every game but Ranked,
+# also one whose mode isn't read)
 win = [{"event": "placement", "placement": 1}, {"event": "win", "placement": 1}]
 crowns = lambda sent: [b["duration"] for _, b in sent if b and b.get("filter") == "Crown"]
-assert crowns(emit(*win)) == [30] and crowns(emit(*win, info={"mode": "Ranked"})) == [30]
+assert crowns(emit(*win)) == [60] and crowns(emit(*win, info={"mode": "Ranked"})) == [30]
 sent = emit(*win, info={"mode": "Trios"})
 assert crowns(sent) == [60] and any(b == {"text": "CHAMPION"} for _, b in sent), sent
 assert [p for p, _ in sent].index("/textbox/Stats/text") < [b and b.get("filter") for _, b in sent].index("Stats")

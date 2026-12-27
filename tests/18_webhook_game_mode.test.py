@@ -1,4 +1,5 @@
-"""Webhooks limited to game modes: a rule fires only in a game whose mode is known and picked (never while unknown),
+"""Webhooks limited to game modes: a rule fires only in a game whose mode is picked (a Ranked one never while unknown;
+"Not Ranked" in every other game, unknown ones too, never Mixtape's), no rule on match_start,
 any-mode webhooks and an old webhooks.json unchanged, the rule's text in the list, the win presets split (the Crown
 not in Ranked, the Ranked presets only in Ranked), mode rules asking for the mode to be read. No cv2."""
 import json, sys, tempfile
@@ -35,6 +36,20 @@ for bad in (["Mixtape"], ["Control"], ["Gun Run"], ["ranked"], "Ranked", [3]):
 ranked = W.new_hook("r", "win", URL, modes=["Ranked"])
 assert W.fits_mode(ranked, "Ranked") and not W.fits_mode(ranked, "Trios") and not W.fits_mode(ranked, "")
 assert W.fits_mode(W.new_hook("a", "win", URL), "") and W.fits_mode(W.new_hook("a", "win", URL), "Trios")
+
+# "Not Ranked": every game not read as Ranked, also a new or unread mode; never Mixtape's
+other = W.new_hook("n", "win", URL, modes=[W.NOT_RANKED])
+assert W.check(other) is None and W.rule(other) == "Win · Not Ranked"
+for mode in ("", "Trios", "Duos", "Wildcard", "Bot Royale", "Some New Ltm"):
+    assert W.fits_mode(other, mode) and not W.fits_mode(ranked, mode), mode
+for mode in ("Ranked", *W.MIXTAPE_MODES):
+    assert not W.fits_mode(other, mode), mode
+
+# match_start comes before the mode is read: no rule there
+assert W.check(W.new_hook("s", "match_start", URL)) is None
+for m in W.MODE_CHOICES:
+    assert W.check(W.new_hook("s", "match_start", URL, modes=[m])), m
+assert W.rule({"event": "win", "modes": "Ranked"}) == "Win · Ranked"
 
 # an old webhooks.json (no "modes" key) loads unchanged and fires in any game, mode known or not
 old = {"gaze_url": URL, "gaze_token": "", "webhooks": [
@@ -77,8 +92,7 @@ assert W.rule(W.new_hook("t", "win", URL, modes=["Trios", "Duos"])) == "Win · T
 presets = W.presets(URL)
 win = presets["win"][1]
 assert [h["name"] for h in win] == ["Win: Crown", "Win: CHAMPION text", "Win: show the box"]
-not_ranked = [m for m in W.GAME_MODES if m != "Ranked"]
-assert all(h["modes"] == not_ranked for h in win), [h["modes"] for h in win]
+assert all(h["modes"] == [W.NOT_RANKED] for h in win), [h["modes"] for h in win]
 king = presets["ranked-king-look"][1]
 badges = presets["ranked-badge-rain"][1]
 assert [(h["name"], h["event"], h["modes"]) for h in king] == [("Ranked win: King look", "win", ["Ranked"])]

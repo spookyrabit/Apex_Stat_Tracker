@@ -204,11 +204,11 @@ tab or with `.venv/bin/python Webhooks.py --help`. After updating, restart the c
 | `match_end`, `placement`, `win` | When the stats screen comes up after the match |
 
 Conditions: `every 3` (every 3rd kill, or each 1000 damage with `every 1000`), `over 1000`, `at least 5`, `top 3`.
-Game mode: tick Ranked, Trios, Duos, Wildcard and/or Bot Royale in a webhook's editor (none ticked = any game). The mode
-is read off the legend select screens at the start of the match. Until it's known, a webhook with a mode doesn't fire
-(also when the capture joined mid-match, or `match_start`, which comes before the read is done). Presets: "Win (not
-Ranked)" (the Crown and CHAMPION), "Ranked win: King look" (filter King look, 60 s) and "Ranked win: badge rain"
-(filter Picture rain, 20 s).
+Game mode: tick Ranked, Trios, Duos, Wildcard, Bot Royale and/or Not Ranked in a webhook's editor (none ticked =
+any game). The mode is read off the legend select screens at the start of the match. While it isn't known (not read,
+or the capture joined mid-match without those screens), a Ranked webhook doesn't fire and a Not Ranked one does.
+`match_start` can't have a game mode (it comes before the read). Presets: "Win (not Ranked)" (the Crown and
+CHAMPION), "Ranked win: King look" (filter King look, 60 s) and "Ranked win: badge rain" (filter Picture rain, 20 s).
 Placeholders in the URL, headers and body: `{kills} {assists} {damage} {placement} {legend} {map} {mode} {event}
 {time}`. The cooldown is the least seconds between two calls of one webhook.
 

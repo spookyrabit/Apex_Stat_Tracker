@@ -64,12 +64,13 @@ class HookDialog(tk.Toplevel):
         ttk.Label(self, text='blank, "every 3", "over 1000", "at least 5", "top 3"', foreground="#9a9a9a").grid(
             row=5, column=1, sticky="w")
         modes = ttk.Frame(self)
-        self.mode_picks = {m: tk.BooleanVar(value=m in (hook.get("modes") or [])) for m in Webhooks.GAME_MODES}
-        for i, (mode, var) in enumerate(self.mode_picks.items()):
-            ttk.Checkbutton(modes, text=mode, variable=var).grid(row=0, column=i, padx=(0, 10))
+        self.mode_picks = {m: tk.BooleanVar(value=m in (hook.get("modes") or [])) for m in Webhooks.MODE_CHOICES}
+        self.mode_boxes = [ttk.Checkbutton(modes, text=mode, variable=var) for mode, var in self.mode_picks.items()]
+        for i, tick in enumerate(self.mode_boxes):
+            tick.grid(row=0, column=i, padx=(0, 10))
         row(6, "Game mode", modes)
-        ttk.Label(self, text="none ticked = any game; ticked = only those modes (a game whose mode isn't known yet "
-                             "doesn't fire)", foreground="#9a9a9a").grid(row=7, column=1, sticky="w")
+        self.mode_note = ttk.Label(self, foreground="#9a9a9a")
+        self.mode_note.grid(row=7, column=1, sticky="w")
         self.method = row(8, "Method", ttk.Combobox(self, state="readonly", values=Webhooks.METHODS))
         self.method.set(hook["method"])
         self.url = entry(9, "URL", hook["url"])
@@ -88,6 +89,11 @@ class HookDialog(tk.Toplevel):
     def describe(self):
         what, when = Webhooks.EVENTS.get(self.event.get(), ("", ""))
         self.what.configure(text=f"{what} ({when})" if what else "")
+        early = self.event.get() in Webhooks.NO_MODE_EVENTS
+        for tick in self.mode_boxes:
+            tick.state(["disabled" if early else "!disabled"])
+        self.mode_note.configure(text="no game mode for this event: the mode isn't read yet" if early else
+                                      "none ticked = any game; Not Ranked = every other mode, also one not read")
 
     def save(self):
         try:
@@ -96,7 +102,8 @@ class HookDialog(tk.Toplevel):
                 self.body.get("1.0", "end-1c"), self.condition.get().strip(), self.method.get(),
                 read_headers(self.headers.get("1.0", "end-1c"), self.hook.get("headers", {})),
                 float(self.cooldown.get() or 0), self.enabled.get(),
-                modes=[m for m, var in self.mode_picks.items() if var.get()])
+                modes=[] if self.event.get() in Webhooks.NO_MODE_EVENTS else
+                [m for m, var in self.mode_picks.items() if var.get()])
             why = Webhooks.check(hook)
             if not why and hook["name"] != self.hook["name"] and hook["name"] in self.names:
                 why = "there's already a webhook of that name"

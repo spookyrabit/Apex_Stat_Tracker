@@ -8,7 +8,7 @@ Read from the full-size frame, once a second:
 plus, from Stat_Capture: the match starting, the stats screen (match over) and the place on its banner.
 
 What has fired is kept in the match folder (live_events.json), so a kill seen on many frames, or a restart of the
-capture mid-match, never fires twice. Does nothing at all while no webhook is switched on.
+capture mid-match, never fires twice (and live_info.json keeps the legend / mode read). Does nothing at all while no webhook is switched on.
 """
 import json
 import os
@@ -20,6 +20,7 @@ import cv2
 from Screen_Detection import REFERENCES_FOLDER, crop
 
 STATE_FILE = "live_events.json"
+INFO_FILE = "live_info.json"      # {legend} {mode} {map} as read off legend select, kept for a restart mid-match
 SAMPLE_SECONDS = 1.0
 # Boxes are [x1, y1, x2, y2] in 1920x1080 pixels
 COUNTER_ROW = (1440, 90, 1860, 126)
@@ -141,7 +142,12 @@ class LiveEvents:
         """The match's state (read back after a restart)."""
         if match.folder == self.folder:
             return
-        self.folder, self.info = match.folder, {}
+        self.folder = match.folder
+        try:
+            self.info = json.loads((match.folder / INFO_FILE).read_text())
+        except (OSError, ValueError):
+            self.info = {}
+        self.asked = bool(self.info)          # legend select already read for this match?
         self.candidate, self.confirm, self.last_sample = {}, False, None
         self.far = {}                # counter -> (a value too far on to fire, reads running)
         self.knock_seen = self.alive_since = None
@@ -187,8 +193,10 @@ class LiveEvents:
             return
         self.open(match, when)
         if screen in ("dropship", "in_game") and self.once("match_start"):
-            self.read_info(match)
             self.emit([{"event": "match_start"}])
+        # (also after a restart that came before the read was done, or a webhook that wants it added mid-match)
+        if not self.asked and "match_start" in self.state["fired"]:
+            self.read_info(match)
         if match.jumped_at is None and screen != "in_game":
             return
         # (the last death is often on screen for one poll only before the stats screen: looked at straight away)
@@ -287,9 +295,10 @@ class LiveEvents:
 
     def read_info(self, match):
         """{legend} and {mode} from the legend select shots, read on the side (OCR, a second or two). Until it's done
-        the mode is unknown: webhooks limited to a game mode don't fire (Webhooks.fits_mode)."""
+        the mode is unknown: Ranked webhooks don't fire, "Not Ranked" ones do (Webhooks.fits_mode)."""
         if not (self.dispatcher.uses("legend", "mode", "map") or self.dispatcher.mode_rules()):
             return
+        self.asked = True
         info, folder, events = self.info, match.folder, list(match.events)
 
         def read():
@@ -299,6 +308,8 @@ class LiveEvents:
                 mine = next((p for p in picks.get("squad", []) if is_me(p.get("name", ""))), {})
                 info.update({k: v for k, v in (("legend", mine.get("legend")), ("mode", picks.get("mode")),
                                                ("map", picks.get("map"))) if v})
+                if info:
+                    (folder / INFO_FILE).write_text(json.dumps(info))
             except Exception as e:
                 print(f"Webhooks: legend / mode not read ({e.__class__.__name__}: {e})")
 
