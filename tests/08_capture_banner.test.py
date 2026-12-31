@@ -8,6 +8,7 @@ ROOT = _helpers.ROOT
 sys.path.insert(0, str(ROOT))
 _helpers.need_cv2(__file__)
 import Control_Panel as C
+import Capture_Tab   # CaptureWatch looks these up where it lives
 
 # The markers are what Stat_Capture.py prints
 source = (ROOT / "Stat_Capture.py").read_text()
@@ -48,8 +49,8 @@ with tempfile.TemporaryDirectory() as tmp:
 
     # CaptureWatch.look: the service's state and the log decide, one look at a time (no thread)
     states = {C.SERVICE: "active", C.RESTART_LATER: "inactive"}
-    C.unit_state = lambda unit: states[unit]
-    C.LOG = log
+    Capture_Tab.unit_state = lambda unit: states[unit]
+    Capture_Tab.LOG = log
     log.write_text("\n".join([back, lost] + busy) + "\n")
     watch = C.CaptureWatch(start=False)
     assert watch.state == "checking" and C.capture_problem(watch.state, watch.obs_waiting) is None
