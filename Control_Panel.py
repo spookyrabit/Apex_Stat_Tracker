@@ -2171,6 +2171,7 @@ class LatestTab(ttk.Frame):
         self.match = name
         self.log_mtime = self.stats_mtime = None
         self.events, self.over, self.started, self.stats = [], False, None, None
+        self.clips = []                          # replay clips saved for it (match.json "replay" / "clips")
         self.picks, self.picks_read, self.reading = None, None, None   # legend select read mid-match
         self.screen_stats, self.screen_read, self.summing = None, None, None   # the stats screen, read straight away
         # Follow match's endgame guess on a new ring: rings in LIVE_RINGS last time, the guess being made for the
@@ -2398,6 +2399,11 @@ class LatestTab(ttk.Frame):
             try:
                 log = json.loads((folder / "match.json").read_text())
                 self.events, self.over = log["events"], log["finished"]
+                clips, won = log.get("clips") or [], log.get("replay")
+                self.clips = [f"{c.get('kills')} kills {str(c.get('time', ''))[11:16]}" for c in clips
+                              if isinstance(c, dict) and c.get("clip")]
+                if isinstance(won, dict) and won.get("clip"):
+                    self.clips.append(f"#{won.get('placement')}")
                 self.started = datetime.fromisoformat(log["started"])
                 self.log_mtime = mtime
             except (OSError, ValueError, KeyError):
@@ -2559,6 +2565,8 @@ class LatestTab(ttk.Frame):
                 bits.insert(0, f"lobby: {lobby}")
             players = [{"Player": p.get("name"), "Legend": p.get("legend"), "Rank": p.get("rank")}
                        for p in picks.get("squad", [])]
+        if self.clips:
+            bits.append("replay clips: " + ", ".join(self.clips))
         self.subheading.configure(text="  ·  ".join(b for b in bits if b))
         # Squad rows without a Rank (the stats screen read early): the legend select badges by name
         ranks = {p.get("name"): p.get("rank") for p in picks.get("squad", []) if p.get("rank")}

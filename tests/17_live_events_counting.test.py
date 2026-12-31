@@ -227,4 +227,16 @@ assert stats_screen(match, 1) == [] and events.held
 clock[0] += timedelta(seconds=1)
 assert stats_screen(match, 1) == ["placement", "win"] and won == [], (fired, won)
 wait_read()
+
+# multi-kill clips (Stat_Capture.STREAK_CLIPS): told each moment's kills, also with no webhook switched on
+told = []
+off = types.SimpleNamespace(active=lambda: False, uses=lambda *names: False, mode_rules=lambda: False,
+                            wants=lambda *names: False, emit=lambda events, info: fired.extend(events))
+events = L.LiveEvents(off, reader)
+match = new_match("streak")
+assert play(match, 2, kills=0) == [] and not (match.folder / L.STATE_FILE).exists()     # (nothing wanted: nothing done)
+events.on_kill = lambda kills, when: told.append((kills, when))
+play(match, 2, kills=0)
+play(match, 3, kills=2)
+assert [k for k, _ in told] == [2], told
 print("ok")

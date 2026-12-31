@@ -44,6 +44,9 @@ Extract_Stats.py ── reads the screenshots ─► stats.json
    (CHAMPIONS / VICTORY) or a finish up to `REPLAY_TOP` (`Stat_Capture.py`, 3; 1 = wins only, 0 = never), the capture
    asks OBS to save the buffer: the clip lands in OBS's recording folder, its path is in `Captures/capture.log` and in
    the match's `match.json` (`"replay"`). Buffer not running: one log line (`no replay clip`), nothing else.
+   Multi-kills too (off by default): with `STREAK_CLIPS = True` in `Stat_Capture.py`, `STREAK_KILLS` (3) kills within
+   `STREAK_SECONDS` (20 s) ask for a clip `STREAK_AFTER` (5) s after the last kill, so the buffer holds the whole fight;
+   each goes into `match.json`'s `"clips"` list, and the Latest Match tab lists a match's saved clips.
 
 ## Running
 
@@ -310,7 +313,7 @@ neither waits for the next match:
 | File | |
 |---|---|
 | `stats.json` | everything read (summary cards, legend select, dropship, location: landing, death, squad_out, players_out, contested + evidence, rings, scans) |
-| `match.json` | timeline of every screen seen; `replay`: the placement that asked OBS for a clip and the clip's path (`clip`), or why there is none (`note`) |
+| `match.json` | timeline of every screen seen; `replay`: the placement that asked OBS for a clip and the clip's path (`clip`), or why there is none (`note`); `clips`: multi-kill clips (`kills`, `time` of the last kill, `clip` or `note`) |
 | `trails.json` | players (name, colour, points with time/x/y), spectated (the paths of the players you watched from another squad - after yours was out, or mid-match: points), rings, scans, items, dropship line, landing, death, downs, POIs - in map-picture pixels |
 | `match_paths.svg` | vector version, layers: map (without its icons), rings, scans, items (Care Packages, Evo Harvesters, Replicators, Respawn Beacons, Ring Consoles: one group each, hover for when first seen), dropship, events, players, pois |
 | `match_map.jpg` | the final picture |

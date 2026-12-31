@@ -8,7 +8,8 @@ Read from the full-size frame, once a second:
 plus, from Stat_Capture: the match starting, the stats screen (match over) and the place on its banner.
 
 What has fired is kept in the match folder (live_events.json), so a kill seen on many frames, or a restart of the
-capture mid-match, never fires twice (and live_info.json keeps the legend / mode read). Does nothing at all while no webhook is switched on.
+capture mid-match, never fires twice (and live_info.json keeps the legend / mode read). Does nothing at all while no webhook is switched on
+(and no multi-kill clip is wanted: Stat_Capture.STREAK_CLIPS).
 """
 import json
 import os
@@ -141,9 +142,10 @@ class LiveEvents:
         self.reading = None           # the legend select read's thread (one at a time, also across matches)
         self.held = None              # (events, when): a place waiting for the mode read (release)
         self.broken = set()
+        self.on_kill = None           # Stat_Capture's multi-kill clips (STREAK_CLIPS): told (kills, when) each time
 
     def active(self):
-        return self.dispatcher.active()
+        return self.dispatcher.active() or self.on_kill is not None
 
     # --- state ---
 
@@ -252,6 +254,9 @@ class LiveEvents:
         if json.dumps(self.state) != before:
             self.write()
         self.emit(events)
+        kills = sum(e["event"] == "kill" for e in events)
+        if kills and self.on_kill:
+            self.on_kill(kills, when)
 
     def count(self, read):
         """A counter's new value counts once two frames running read it (the second is grabbed straight away)."""
