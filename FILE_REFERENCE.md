@@ -11,7 +11,7 @@ Tests: `python3 tests/run_all.py`. Tests → TEST_REFERENCE.md
 - Map position, paths, POI, death zone → Map_Locate.py, Map_Icons.py, Maps/
 - Match picture / OBS live map → Match_Map.py, Map_View.py
 - Heatmap, rings, movement → Heatmap.py, Ring_Predict.py, Movement.py
-- Window → Control_Panel.py, Screen_Notes.py, Webhooks_Tab.py
+- Window → Control_Panel.py, Panel_Common.py, one *_Tab.py per tab (Latest_Tab, Overview_Tab, Squad_Tab, Charts_Tab, Matches_Tab, Maps_Tab, Capture_Tab, Webhooks_Tab), Screen_Notes.py
 - Webhooks on kills, deaths, placement, game mode... (Gaze Director presets) → Webhooks.py, Live_Events.py, Webhooks_Tab.py, Screen_References/live__*.png; settings in webhooks.json (git-ignored, holds the token)
 - Setup and usage → Readme.md, requirements.txt
 
@@ -36,7 +36,15 @@ Tests: `python3 tests/run_all.py`. Tests → TEST_REFERENCE.md
 | Calc_Macro.py | Python macro run inside LibreOffice; does the workbook edits (`run_job`) |
 | Seasons.py | Season of a match and its workbook (`SEASON_STARTS`); `start_warning` (old newest season, `SEASON_WARN_DAYS`) |
 | Past_Seasons.py | Google Sheets exports (Past_Seasons/*.xlsx) → Past_Seasons/past_games.csv |
-| Control_Panel.py | The Tk window: stats tabs, Maps tab, capture controls, capture-status banner (`CaptureWatch`) |
+| Control_Panel.py | The Tk window (`App`: filters bar, the tabs, re-reading the workbooks; `dark_theme`); each tab is in its own file below |
+| Panel_Common.py | What the tabs share: settings (paths, `SERVICE`, `MAP_LAYERS`, colours), reading the workbooks (`load_stats`), numbers and formats, `GROUPS`, widgets (`Table`, `MapView`, `FittedImage`) |
+| Latest_Tab.py | Latest Match tab (`LatestTab`): live map, squad, stats, the capture banner and season warning |
+| Overview_Tab.py | Overview tab (`OverviewTab`) |
+| Squad_Tab.py | Squad tab (`SquadTab`, built on `OverviewTab`) |
+| Charts_Tab.py | Charts tab (`ChartsTab`, `ChartHover`) |
+| Matches_Tab.py | Matches tab (`MatchesTab`, `LegendDialog`: Set legends) |
+| Maps_Tab.py | Maps tab (`MapsTab`) |
+| Capture_Tab.py | Capture tab (`CaptureTab`) and the capture-status banner (`CaptureWatch`, `capture_problem`, `waiting_for_obs`) |
 | Live_Events.py | Live events from the full frame once a second (kill/assist/damage counters, knocked, dead) plus match start / end / placement; state per match in live_events.json, legend / mode read in live_info.json |
 | Webhooks.py | webhooks.json, conditions, game-mode rules (`MODE_CHOICES`, `fits_mode`), placeholders, the sender thread (bounded queue, one retry), Gaze Director presets; CLI `python Webhooks.py --help` |
 | Webhooks_Tab.py | The window's Webhooks tab |
