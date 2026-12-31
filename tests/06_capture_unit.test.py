@@ -5,7 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 script = (ROOT / "restart_capture.sh").read_text()
-panel = (ROOT / "Control_Panel.py").read_text()
+panel = (ROOT / "Panel_Common.py").read_text()
 
 service = re.search(r'^SERVICE = "([^"]+)"', panel, re.M).group(1)
 assert re.search(rf"^UNIT={service}$", script, re.M), f"restart_capture.sh UNIT isn't the panel's SERVICE {service}"

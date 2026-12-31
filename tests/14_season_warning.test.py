@@ -16,5 +16,5 @@ assert Seasons.start_warning(start + timedelta(days=days)) == text
 assert Seasons.start_warning(start + timedelta(days=days + 30)) == text.replace(f"{days} days", f"{days + 30} days")
 
 # The capture and the Control Panel both show it
-for name in ("Stat_Capture.py", "Control_Panel.py"):
+for name in ("Stat_Capture.py", "Latest_Tab.py"):
     assert "Seasons.start_warning(" in (Seasons.HERE / name).read_text(), name
