@@ -22,7 +22,9 @@ import argparse
 import contextlib
 import fcntl
 import json
+import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -40,7 +42,9 @@ HERE = Path(__file__).parent
 CONVERT_SEASON = 30            # --convert built this season's workbook from its Google Sheets export
 GOOGLE_EXPORT = Seasons.PAST_SEASONS / f"Apex Game Data S{CONVERT_SEASON}.xlsx"
 CAPTURES_FOLDER = HERE / "Captures"
-PENDING_FLAG = CAPTURES_FOLDER / ".sheet_pending"   # matches waiting for a workbook to be closed (their names inside)
+# Matches waiting: for a workbook to be closed (their names inside, one a line), or after a failed write for the next
+# try (JSON, see note_failure)
+PENDING_FLAG = CAPTURES_FOLDER / ".sheet_pending"
 JOB_FILE = CAPTURES_FOLDER / ".calc_job.json"
 RESULT_FILE = CAPTURES_FOLDER / ".calc_result.json"
 # Only one job at a time: the capture's Extract_Stats.py and the window (Sheet_Write.py --update, the Capture tab's
@@ -54,6 +58,8 @@ PROFILE = CAPTURES_FOLDER / ".libreoffice_profile"
 MACRO_NAME = "apex_stats.py"
 JOB_TIMEOUT = 300              # seconds
 LOCK_WAIT = 2 * JOB_TIMEOUT + 60   # seconds a job waits for another one to finish (it can take 2 x JOB_TIMEOUT)
+# After a failed write (LibreOffice missing, macro error, timeout) the next tries wait this long: 1, 5, 15 min, then hourly
+RETRY_AFTER = (60, 300, 900, 3600)  # seconds
 # A Calc lock file (.~lock.<book>#) is stale, a leftover of a crashed or killed Calc, when no LibreOffice process
 # is running and it is older than this
 STALE_LOCK_AGE = 600           # seconds
@@ -143,11 +149,48 @@ def check_closed(books):
     if open_ones:
         sys.exit(f"Close {', '.join(open_ones)} in Calc first")
 
-def pending_ready():
-    """Matches are waiting and none of the workbooks they wait for is open in Calc any more."""
-    if not PENDING_FLAG.exists():
+def read_pending():
+    """What PENDING_FLAG says: {"waiting": [workbook names], and after a failed write "failures": tries in a row,
+    "failed_at": time.time() of the last one, "error": its text}. None when nothing waits."""
+    try:
+        text = PENDING_FLAG.read_text()
+    except FileNotFoundError:
+        return None
+    if text.startswith("{"):
+        try:
+            return json.loads(text)
+        except ValueError:
+            pass                                    # half written: treat it as a failure with no back-off
+        return {"waiting": [], "failures": 1, "failed_at": 0, "error": ""}
+    return {"waiting": [name for name in text.splitlines() if name]}
+
+def retry_wait(failures):
+    """Seconds to wait after this many failed writes in a row (RETRY_AFTER)."""
+    return RETRY_AFTER[min(max(failures, 1), len(RETRY_AFTER)) - 1] if failures else 0
+
+def note_failure(error, now=None):
+    """Remember a failed workbook write in PENDING_FLAG, so the capture tries again later (RETRY_AFTER) instead of
+    every minute. Returns (new, wait): whether `error` differs from the last failure's (worth logging), and seconds
+    to the next try."""
+    now = time.time() if now is None else now
+    pending = read_pending() or {"waiting": []}
+    new = pending.get("error") != error
+    failures = pending.get("failures", 0) + 1
+    PENDING_FLAG.write_text(json.dumps({"waiting": pending.get("waiting", []), "failures": failures,
+                                        "failed_at": now, "error": error}))
+    return new, retry_wait(failures)
+
+def pending_ready(now=None):
+    """Matches are waiting, none of the workbooks they wait for is open in Calc any more, and after a failed write
+    its back-off (RETRY_AFTER) has passed."""
+    pending = read_pending()
+    if pending is None:
         return False
-    return not any(open_in_calc(HERE / name) for name in PENDING_FLAG.read_text().splitlines() if name)
+    if pending.get("failures"):
+        now = time.time() if now is None else now
+        if now - pending.get("failed_at", 0) < retry_wait(pending["failures"]):
+            return False
+    return not any(open_in_calc(HERE / name) for name in pending.get("waiting", []))
 
 @contextlib.contextmanager
 def job_lock(wait=None):
@@ -181,6 +224,15 @@ def run_job(job):
     with job_lock():
         return _run_job(job)
 
+def stop_office(office):
+    """Kill a headless LibreOffice this script started (`office`: its Popen) and everything in its process group,
+    so a hung job doesn't keep PROFILE locked for the next one."""
+    try:
+        os.killpg(office.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass                                        # already gone
+    office.wait()
+
 def _run_job(job):
     install_macro()
     job["result"] = str(RESULT_FILE)
@@ -190,13 +242,24 @@ def _run_job(job):
     with open(JOB_FILE, "w") as f:
         json.dump(job, f)
     url = f"vnd.sun.star.script:{MACRO_NAME}$run_job?language=Python&location=user"
-    subprocess.run([libreoffice(), f"-env:UserInstallation={PROFILE.as_uri()}", "--headless", "--norestore", url],
-                   timeout=JOB_TIMEOUT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    deadline = time.monotonic() + JOB_TIMEOUT
-    while not RESULT_FILE.exists():
-        if time.monotonic() > deadline:
-            raise TimeoutError("LibreOffice didn't finish the job")
-        time.sleep(0.5)
+    # Its own process group, so a job that hangs can be stopped whole (the launcher and the soffice.bin under it)
+    # without touching a LibreOffice you have open yourself
+    office = subprocess.Popen([libreoffice(), f"-env:UserInstallation={PROFILE.as_uri()}", "--headless", "--norestore", url],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    try:
+        office.wait(timeout=JOB_TIMEOUT)
+        deadline = time.monotonic() + JOB_TIMEOUT
+        while not RESULT_FILE.exists():
+            if time.monotonic() > deadline:
+                raise TimeoutError("LibreOffice didn't finish the job")
+            time.sleep(0.5)
+    except (subprocess.TimeoutExpired, TimeoutError):
+        stop_office(office)
+        print(f"  Stopped the headless LibreOffice (pid {office.pid}) after {JOB_TIMEOUT // 60} min", flush=True)
+        raise
+    except BaseException:                          # Ctrl+C: its own session doesn't get it, so stop it here too
+        stop_office(office)
+        raise
     time.sleep(0.2)
     with open(RESULT_FILE) as f:
         result = json.load(f)

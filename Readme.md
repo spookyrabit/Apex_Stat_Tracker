@@ -259,7 +259,9 @@ typed in yourself is skipped (same placement + damage within 10 min).
 Written by headless LibreOffice after every match. **Never while the file is open in Calc**: the match
 waits (`Captures/.sheet_pending`) and goes in within a minute of closing it. "Open" means Calc's `.~lock.<book>#` file; one
 left behind by a crashed or killed Calc (no soffice process running, lock older than `STALE_LOCK_AGE`, 10 min) is logged and
-removed, so it never blocks the writes for good. Matches you typed in by hand
+removed, so it never blocks the writes for good. A write that fails (LibreOffice missing, macro error, a job stuck
+past 5 min, whose headless LibreOffice is then stopped) is tried again after 1, 5 and 15 min, then hourly, and its error
+is logged once. Matches you typed in by hand
 are recognised (same placement + damage within 10 min) and skipped. Tabs: Past Games, Squad Stats,
 Ranked RP Info (the RP formulas use it), Ring Info, Legend Classes.
 

@@ -1670,8 +1670,13 @@ def main():
         try:
             Sheet_Write.write_pending(all_stats)
         except Exception as e:
-            print(f"Couldn't add matches to the workbook ({e.__class__.__name__}: {e}); will retry")
-            Sheet_Write.PENDING_FLAG.touch()
+            # Tried again on a back-off (Sheet_Write.RETRY_AFTER), not every minute; the error is logged once
+            error = f"{e.__class__.__name__}: {e}"
+            new, wait = Sheet_Write.note_failure(error)
+            if new:
+                print(f"Couldn't add matches to the workbook ({error}); will retry in {wait // 60} min")
+            else:
+                print(f"Workbook still not written (same error); next try in {wait // 60} min")
 
     # The match is read and saved: its screenshots aren't needed any more (tests / old videos keep theirs)
     if args.clean or not args.no_sheet:
