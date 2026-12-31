@@ -56,31 +56,32 @@ PLAYER_FILE = Path(__file__).parent / "player.json"
 PLAYER_DEFAULTS = {"gamertag": "Spookyrabit", "friends": {}}
 
 def load_player(path=PLAYER_FILE):
-    """{"gamertag", "friends"} from player.json, PLAYER_DEFAULTS for what it doesn't give (a broken file is said once
-    and changes nothing). A gamertag with no letter or digit isn't taken: every name would count as yours."""
+    """{"gamertag", "friends"} from player.json, PLAYER_DEFAULTS for what it doesn't give (a broken file is said once,
+    on stderr: the window reads some subprocesses' stdout as JSON, and changes nothing). A gamertag with no letter or
+    digit isn't taken: every name would count as yours."""
     player = {"gamertag": PLAYER_DEFAULTS["gamertag"], "friends": dict(PLAYER_DEFAULTS["friends"])}
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
     except FileNotFoundError:
         return player
     except (OSError, ValueError) as e:
-        print(f"{Path(path).name}: not read ({e.__class__.__name__}: {e}), using gamertag {player['gamertag']}")
+        print(f"{Path(path).name}: not read ({e.__class__.__name__}: {e}), using gamertag {player['gamertag']}", file=sys.stderr)
         return player
     if not isinstance(data, dict):
-        print(f"{Path(path).name}: not a {{...}} object, using gamertag {player['gamertag']}")
+        print(f"{Path(path).name}: not a {{...}} object, using gamertag {player['gamertag']}", file=sys.stderr)
         return player
     tag = data.get("gamertag")
     if isinstance(tag, str) and squash(tag):
         player["gamertag"] = tag.strip()
     elif "gamertag" in data:
-        print(f"{Path(path).name}: \"gamertag\" {tag!r} isn't a gamertag, using {player['gamertag']}")
+        print(f"{Path(path).name}: \"gamertag\" {tag!r} isn't a gamertag, using {player['gamertag']}", file=sys.stderr)
     friends = data.get("friends")
     if isinstance(friends, dict) and all(isinstance(k, str) and isinstance(v, str) for k, v in friends.items()):
         player["friends"] = dict(friends)
     elif isinstance(friends, list) and all(isinstance(k, str) for k in friends):
         player["friends"] = list(friends)
     elif "friends" in data:
-        print(f"{Path(path).name}: \"friends\" must be {{\"tag\": \"name\"}} or [\"tag\", ...], no friends used")
+        print(f"{Path(path).name}: \"friends\" must be {{\"tag\": \"name\"}} or [\"tag\", ...], no friends used", file=sys.stderr)
     return player
 
 LEGENDS = ["Alter", "Ash", "Axle", "Ballistic", "Bangalore", "Bloodhound", "Catalyst", "Caustic",
