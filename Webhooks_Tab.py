@@ -61,8 +61,8 @@ class HookDialog(tk.Toplevel):
         self.what = ttk.Label(self, foreground="#9a9a9a")
         self.what.grid(row=3, column=1, sticky="w")
         self.condition = entry(4, "Condition", hook.get("condition", ""))
-        ttk.Label(self, text='blank, "every 3", "over 1000", "at least 5", "top 3"', foreground="#9a9a9a").grid(
-            row=5, column=1, sticky="w")
+        ttk.Label(self, text='blank, "every 3", "over 1000", "at least 5", "top 3", "at most 3" (squads left)',
+                  foreground="#9a9a9a").grid(row=5, column=1, sticky="w")
         modes = ttk.Frame(self)
         self.mode_picks = {m: tk.BooleanVar(value=m in (hook.get("modes") or [])) for m in Webhooks.MODE_CHOICES}
         self.mode_boxes = [ttk.Checkbutton(modes, text=mode, variable=var) for mode, var in self.mode_picks.items()]
@@ -76,8 +76,8 @@ class HookDialog(tk.Toplevel):
         self.url = entry(9, "URL", hook["url"])
         self.headers = box(10, "Headers", shown_headers(hook.get("headers", {})), 3)
         self.body = box(11, "Body", hook.get("body", ""), 5)
-        ttk.Label(self, text="Placeholders: {kills} {assists} {damage} {placement} {legend} {map} {mode} {event} "
-                             "{time}", foreground="#9a9a9a").grid(row=12, column=1, sticky="w")
+        ttk.Label(self, text="Placeholders: {kills} {assists} {damage} {placement} {squads_left} {legend} {map} {mode} "
+                             "{event} {time}", foreground="#9a9a9a").grid(row=12, column=1, sticky="w")
         self.cooldown = entry(13, "Cooldown (s)", str(hook.get("cooldown", 0)))
 
         buttons = ttk.Frame(self)

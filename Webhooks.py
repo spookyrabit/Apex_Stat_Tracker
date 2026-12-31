@@ -53,14 +53,16 @@ EVENTS = {
     "damage": ("Your damage goes up", "live"),
     "knocked": ("You're knocked down", "live"),
     "death": ("You die", "live"),
+    "squads_left": ("Fewer squads are left (each drop of SQUADS LEFT)", "live"),
     "match_end": ("The match is over (its stats screen shows)", "on the stats screen"),
     "placement": ("Your squad's place is known", "on the stats screen"),
     "win": ("Your squad won", "on the stats screen"),
 }
 # which number a condition looks at ({kills} counts for "kill", and so on)
-COUNTED = {"kill": "kills", "assist": "assists", "damage": "damage", "placement": "placement"}
+COUNTED = {"kill": "kills", "assist": "assists", "damage": "damage", "placement": "placement",
+           "squads_left": "squads_left"}
 SAMPLE = {"kills": 3, "assists": 1, "damage": 1250, "placement": 2, "legend": "Wraith", "map": "Storm Point",
-          "mode": "Trios"}
+          "mode": "Trios", "squads_left": 3}
 
 # ---------------------------
 # SETTINGS FILE
@@ -153,6 +155,8 @@ def check(hook):
         return f"a {hook['event']} can't have a game mode rule (the mode isn't read yet)"
     if condition and hook["event"] not in COUNTED:
         return f"a {hook['event']} has no number for a condition"
+    if condition and hook["event"] == "squads_left" and condition[0] != "at most":
+        return 'a squads_left takes "at most N" (blank: every drop)'
     if condition and hook["event"] == "placement" and condition[0] == "every":
         return '"every" doesn\'t go with a placement'
     return None
@@ -170,6 +174,8 @@ def matches(hook, event):
         return False
     if event["event"] == "placement":
         return {"at most": value <= n, "at least": value >= n, "over": value > n}.get(kind, False)
+    if event["event"] == "squads_left":       # once, as it drops to n or fewer
+        return kind == "at most" and value <= n < event.get("old", value + 1)
     old = event.get("old", value - 1)
     if kind == "every":
         return value // n > old // n
@@ -409,12 +415,17 @@ class Dispatcher:
         return any("{%s}" % n in " ".join([h["url"], h.get("body") or "", *map(str, (h.get("headers") or {}).values())])
                    for h in self.hooks for n in names)
 
+    def wants(self, *events):
+        """Is a switched-on webhook set off by one of these events?"""
+        return any(h["event"] in events for h in self.hooks)
+
     def emit(self, events, info=None):
         """Events that happened at the same moment. `info`: match-wide values ({legend}, {map}, {mode}...)."""
         self.refresh()
         calls, now = [], self.clock()
         for event in events:
             values = {"legend": "", "map": "", "mode": "", "kills": 0, "assists": 0, "damage": 0, "placement": "",
+                      "squads_left": "",
                       "time": datetime.now().strftime("%H:%M:%S"), **(info or {}),
                       **{k: v for k, v in event.items() if k != "old"}}
             for hook in self.hooks:

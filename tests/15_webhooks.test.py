@@ -46,6 +46,14 @@ assert [d for d, o in ((400, 0), (1100, 400), (1500, 1100)) if fires("damage", "
 assert [d for d, o in ((900, 0), (2100, 900), (2200, 2100)) if fires("damage", "every 1000", d, o)] == [2100]
 assert [p for p in range(1, 7) if fires("placement", "top 3", p)] == [1, 2, 3]
 assert W.check(W.new_hook("x", "death", URL, condition="every 2"))
+# squads left counts down: blank fires on each drop, "at most 3" once as it gets there (also when it skips 3)
+drops = ((20, 21), (18, 20), (4, 18), (3, 4), (2, 3), (1, 2))
+assert [v for v, o in drops if fires("squads_left", "", v, o)] == [20, 18, 4, 3, 2, 1]
+assert [v for v, o in drops if fires("squads_left", "at most 3", v, o)] == [3]
+assert [v for v, o in ((6, 7), (2, 6), (1, 2)) if fires("squads_left", "top 3", v, o)] == [2]
+assert W.check(W.new_hook("x", "squads_left", URL, condition="at least 3"))
+assert W.check(W.new_hook("x", "squads_left", URL, condition="every 2"))
+assert not W.check(W.new_hook("x", "squads_left", URL, condition="at most 3"))
 assert W.check(W.new_hook("x", "kill", URL, condition="soon"))
 for bad in ("file:///etc/passwd", "ftp://host/x", "ws://host", "host:80", "http://me:pass@host/x"):
     assert W.check(W.new_hook("x", "kill", bad)), bad

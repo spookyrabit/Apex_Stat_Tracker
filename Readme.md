@@ -200,22 +200,25 @@ tab or with `.venv/bin/python Webhooks.py --help`. After updating, restart the c
 
 | Event | When it fires |
 |---|---|
-| `match_start`, `kill`, `assist`, `damage`, `knocked`, `death` | While you play, about 1 s after the screen shows it |
+| `match_start`, `kill`, `assist`, `damage`, `knocked`, `death`, `squads_left` | While you play, about 1 s after the screen shows it |
 | `match_end`, `placement`, `win` | When the stats screen comes up after the match |
 
-Conditions: `every 3` (every 3rd kill, or each 1000 damage with `every 1000`), `over 1000`, `at least 5`, `top 3`.
+Conditions: `every 3` (every 3rd kill, or each 1000 damage with `every 1000`), `over 1000`, `at least 5`, `top 3`;
+`squads_left` fires each time the SQUADS LEFT number drops, or with `at most 3` once, as it drops to 3 or fewer.
 Game mode: tick Ranked, Trios, Duos, Wildcard, Bot Royale and/or Not Ranked in a webhook's editor (none ticked =
 any game). The mode is read off the legend select screens at the start of the match. While it isn't known (not read,
 or the capture joined mid-match without those screens), a Ranked webhook doesn't fire and a Not Ranked one does.
 `match_start` can't have a game mode (it comes before the read). Presets: "Win (not Ranked)" (the Crown and
 CHAMPION), "Ranked win: King look" (filter King look, 60 s) and "Ranked win: badge rain" (filter Picture rain, 20 s).
-Placeholders in the URL, headers and body: `{kills} {assists} {damage} {placement} {legend} {map} {mode} {event}
-{time}`. The cooldown is the least seconds between two calls of one webhook.
+Placeholders in the URL, headers and body: `{kills} {assists} {damage} {placement} {squads_left} {legend} {map} {mode}
+{event} {time}`. The cooldown is the least seconds between two calls of one webhook.
 
 - Knocking an enemy down isn't seen live (the game has no counter for it on screen), so there's no event for it.
 - Kills, assists and damage are read from the counters under "squads left". A kill in the very last second of a match,
   with the counters gone before they're read, is missed.
   So are more than 3 kills or assists in one second (that's taken as a misread: a missed effect beats a wrong one).
+- Squads left is read (left of SQUADS LEFT, the same way) only while a webhook wants it, and only while you're alive:
+  more than 5 squads gone in one second is taken as a misread. Mixtape games have no squads left: nothing is read there.
 - Mixtape games (Control, Gun Run, Team Deathmatch) call nothing: their places aren't battle royale ones.
 - A call that waited over 10 s behind a receiver that hangs isn't sent any more.
 - Gaze Director is expected at `http://172.17.0.1:8931` (its default); change the address in the tab if yours differs.
