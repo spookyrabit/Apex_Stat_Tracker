@@ -136,7 +136,7 @@ assert asked[-1] == "next" and events.info == {}, (asked, events.info)
 # multi-kill clips (Stat_Capture.STREAK_CLIPS): told each moment's kills, also with no webhook switched on
 told = []
 off = types.SimpleNamespace(active=lambda: False, uses=lambda *names: False, mode_rules=lambda: False,
-                            emit=lambda events, info: fired.extend(events))
+                            wants=lambda *names: False, emit=lambda events, info: fired.extend(events))
 events = L.LiveEvents(off, reader)
 match = new_match("streak")
 assert play(match, 2, kills=0) == [] and not (match.folder / L.STATE_FILE).exists()     # (nothing wanted: nothing done)
