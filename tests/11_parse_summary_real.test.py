@@ -16,8 +16,7 @@ COMPARED = ("summary", "placement", "cards")    # what Check_Reads.differences c
 folders = [f for f in _helpers.kept_matches("summary.jpg", newest=NEWEST * 3)
            if json.loads((f / "stats.json").read_text()).get("summary")][:NEWEST]
 if not folders:
-    print("skipped: no kept stats screen in Captures/")
-    sys.exit(0)
+    _helpers.skip("no kept stats screen in Captures/")
 os.nice(15)
 for folder in folders:
     stored = json.loads((folder / "stats.json").read_text())["summary"]
