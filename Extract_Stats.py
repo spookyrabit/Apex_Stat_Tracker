@@ -48,8 +48,41 @@ STATS_VERSION = 2              # bump to make old stats.json files get re-read
 QUICK_STATS = "stats_quick.json"   # a read's stats before the map positions are worked out (for the window)
 OCR_THREADS = 2
 
-PLAYER_NAME = "Spookyrabit"    # your gamertag, without the [LIVE]/[BOT] club tag
-FRIENDS = {}                   # gamertag -> what goes in the Friends column, e.g. {"SomeTag": "Lobster"}
+# Your gamertag and friends: player.json (git-ignored, beside this file), e.g.
+#     {"gamertag": "YourTag", "friends": {"SomeTag": "Lobster"}}
+# "gamertag": without the [LIVE]/[BOT] club tag. "friends": gamertag -> what goes in the Friends column (or a list of
+# gamertags: the tag goes in the column). No file, or a key missing or not readable: the default below.
+PLAYER_FILE = Path(__file__).parent / "player.json"
+PLAYER_DEFAULTS = {"gamertag": "Spookyrabit", "friends": {}}
+
+def load_player(path=PLAYER_FILE):
+    """{"gamertag", "friends"} from player.json, PLAYER_DEFAULTS for what it doesn't give (a broken file is said once,
+    on stderr: the window reads some subprocesses' stdout as JSON, and changes nothing). A gamertag with no letter or
+    digit isn't taken: every name would count as yours."""
+    player = {"gamertag": PLAYER_DEFAULTS["gamertag"], "friends": dict(PLAYER_DEFAULTS["friends"])}
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return player
+    except (OSError, ValueError) as e:
+        print(f"{Path(path).name}: not read ({e.__class__.__name__}: {e}), using gamertag {player['gamertag']}", file=sys.stderr)
+        return player
+    if not isinstance(data, dict):
+        print(f"{Path(path).name}: not a {{...}} object, using gamertag {player['gamertag']}", file=sys.stderr)
+        return player
+    tag = data.get("gamertag")
+    if isinstance(tag, str) and squash(tag):
+        player["gamertag"] = tag.strip()
+    elif "gamertag" in data:
+        print(f"{Path(path).name}: \"gamertag\" {tag!r} isn't a gamertag, using {player['gamertag']}", file=sys.stderr)
+    friends = data.get("friends")
+    if isinstance(friends, dict) and all(isinstance(k, str) and isinstance(v, str) for k, v in friends.items()):
+        player["friends"] = dict(friends)
+    elif isinstance(friends, list) and all(isinstance(k, str) for k in friends):
+        player["friends"] = list(friends)
+    elif "friends" in data:
+        print(f"{Path(path).name}: \"friends\" must be {{\"tag\": \"name\"}} or [\"tag\", ...], no friends used", file=sys.stderr)
+    return player
 
 LEGENDS = ["Alter", "Ash", "Axle", "Ballistic", "Bangalore", "Bloodhound", "Catalyst", "Caustic",
            "Conduit", "Crypto", "Fuse", "Gibraltar", "Horizon", "Lifeline", "Loba", "Mad Maggie",
@@ -240,6 +273,11 @@ def read_value(image, box):
 
 def squash(text):
     return re.sub(r"[^A-Z0-9]", "", text.upper())
+
+# (read here: load_player needs squash)
+_player = load_player()
+PLAYER_NAME = _player["gamertag"]
+FRIENDS = _player["friends"]
 
 def best_match(text, options, cutoff=0.6):
     """Fuzzy-match OCR text to a known name (ignores spaces, punctuation and case)."""
