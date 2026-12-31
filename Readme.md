@@ -35,8 +35,9 @@ Extract_Stats.py ── reads the screenshots ─► stats.json
    The OBS source must be named **Capture Card** (or set `{"source": "..."}` in `obs_settings.json`).
 3. LibreOffice is the snap at `/snap/bin/libreoffice`. Background jobs use their own profile in
    `Captures/.libreoffice_profile`, so they never touch your normal LibreOffice.
-4. In `Extract_Stats.py`: `PLAYER_NAME = "Spookyrabit"` (your tag) and `FRIENDS = {"tag": "Lobster"}` for
-   the Friends column.
+4. Your gamertag and friends go in `player.json` beside the scripts (not in git, so friends' tags never get committed):
+   `{"gamertag": "YourTag", "friends": {"tag": "Lobster"}}` (`friends`: tag -> what goes in the Friends column, or a
+   list of tags). No file: the gamertag in `Extract_Stats.py`'s `PLAYER_DEFAULTS` and no friends.
 5. Game settings: minimap rotation **off**, default HUD scale, 1080p output from OBS.
 6. Optional, clips of your wins: in OBS turn on the **Replay Buffer** (Settings → Output → Replay Buffer: Enable, a
    maximum time of 60-120 s; then Start Replay Buffer in the controls dock). When the stats screen's banner shows a win
@@ -98,7 +99,7 @@ teammates their distance from you and the share of the time they were within 50 
 numbers, each trail matched to its Squad Stats row by the squad panel name - or, the panel's name not read ("Teammate
 (green)"), the one trail left for the one teammate left: 725 of 847 teammate rows), plus a breakdown by player, you /
 friends / randoms, played with, legend, squad, map, POI, own death zone, distance from you... (hide groups under N games). Spellings of one tag (the end card cuts names off,
-OCR slips letters) are merged with `Extract_Stats.name_similarity`; friends come from `FRIENDS`. *Charts* (matplotlib, drawn
+OCR slips letters) are merged with `Extract_Stats.name_similarity`; friends come from `player.json`. *Charts* (matplotlib, drawn
 only while the tab is open; point at a bar or line for its numbers): **Skill distribution** - the games in groups of one measure,
 one small chart per stat (pick them under Show: games, damage, placement, kills, knocks, assists, squad kills, top 5, wins,
 survival, revives, share of squad damage, RP, skill, kill participation, on foot, squad spread, time near a teammate,
