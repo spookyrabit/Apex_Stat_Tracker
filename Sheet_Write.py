@@ -190,7 +190,7 @@ def pending_ready(now=None):
         now = time.time() if now is None else now
         if now - pending.get("failed_at", 0) < retry_wait(pending["failures"]):
             return False
-    return not any(open_in_calc(HERE / name) for name in pending["waiting"])
+    return not any(open_in_calc(HERE / name) for name in pending.get("waiting", []))
 
 @contextlib.contextmanager
 def job_lock(wait=None):
@@ -232,7 +232,6 @@ def stop_office(office):
     except ProcessLookupError:
         pass                                        # already gone
     office.wait()
-    print(f"  Stopped the headless LibreOffice (pid {office.pid}) after {JOB_TIMEOUT // 60} min", flush=True)
 
 def _run_job(job):
     install_macro()
@@ -255,6 +254,10 @@ def _run_job(job):
                 raise TimeoutError("LibreOffice didn't finish the job")
             time.sleep(0.5)
     except (subprocess.TimeoutExpired, TimeoutError):
+        stop_office(office)
+        print(f"  Stopped the headless LibreOffice (pid {office.pid}) after {JOB_TIMEOUT // 60} min", flush=True)
+        raise
+    except BaseException:                          # Ctrl+C: its own session doesn't get it, so stop it here too
         stop_office(office)
         raise
     time.sleep(0.2)
