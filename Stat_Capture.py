@@ -394,7 +394,8 @@ class Tracker:
             idle = self.extractor is None or self.extractor.poll() is not None
             playing = (self.match and not self.match.finished and self.match.stage == STAGES.index("in_game")
                        and self.last_seen and (when - self.last_seen).total_seconds() < 300)
-            # Matches that finished while the workbook was open in Calc go in once it's closed
+            # Matches that finished while the workbook was open in Calc go in once it's closed; after a failed
+            # write, once its back-off has passed (Sheet_Write.pending_ready)
             if Sheet_Write.pending_ready():
                 self.extract_pending = True
             # The last match of a session (gone quiet) and screenshots due for clean-up don't wait for the
