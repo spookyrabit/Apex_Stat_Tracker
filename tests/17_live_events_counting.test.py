@@ -145,7 +145,7 @@ def ranked_emit(events, info):
     won.extend(e["event"] for e in events if W.matches(ranked_win, e) and W.fits_mode(ranked_win, info.get("mode", "")))
 
 ranked = types.SimpleNamespace(active=lambda: True, uses=lambda *names: False, mode_rules=lambda: True,
-                               emit=ranked_emit)
+                               wants=lambda *names: False, emit=ranked_emit)
 reads, running, most = [], [0], [0]
 gate = threading.Event()
 
