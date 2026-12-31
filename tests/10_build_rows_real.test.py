@@ -29,8 +29,7 @@ assert not set(SW.GAME_HEADERS) - set(SW.GAME_CELLS), "GAME_HEADERS names a colu
 
 folders = _helpers.kept_matches(newest=NEWEST)
 if not folders:
-    print("skipped: no kept match in Captures/")
-    sys.exit(0)
+    _helpers.skip("no kept match in Captures/")
 E.CAPTURES_FOLDER = _helpers.captures_folder()        # fixes.json of the real matches count, as when they're written
 jobs = 0
 for folder in folders:

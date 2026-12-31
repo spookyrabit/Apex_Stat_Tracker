@@ -17,6 +17,7 @@
 .venv/
 __pycache__/
 obs_settings.json
+player.json
 
 # Everything captured / written while playing
 Captures/

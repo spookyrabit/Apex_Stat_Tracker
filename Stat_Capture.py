@@ -113,6 +113,13 @@ STAGES = ["waiting", "legend_select", "your_squad", "dropship", "in_game", "post
 REPLAY_TOP = 3                 # a finish up to this place saves a clip (1: wins only; 0: never)
 REPLAY_READS = 15              # SUMMARY checks (1 s apart) to read the placement in, then no clip (the banner draws in late)
 REPLAY_WAIT = 15               # s to wait for OBS to say where it wrote the clip
+# A multi-kill can save a clip too: STREAK_KILLS kills within STREAK_SECONDS (Live_Events' kill events, off the kill
+# counter once a second), asked STREAK_AFTER s after the last one so the buffer holds the whole fight. Each goes into
+# match.json's "clips" list ({"kills", "time" of the last kill, "clip" or "note"}); the win / top finish stays "replay"
+STREAK_CLIPS = False           # off by default; on, the kill counter is read even with no webhook switched on
+STREAK_KILLS = 3
+STREAK_SECONDS = 20
+STREAK_AFTER = 5
 
 def should_save_replay(placement, top=None):
     """Is this finish worth a replay-buffer clip: a win or a place up to `top` (REPLAY_TOP)? No placement: no."""
@@ -226,6 +233,7 @@ class Match:
         self.experience_kept = False  # an EXPERIENCE page with its RP totals settled is kept: no more of that tab
         self.replay = None            # {"placement", "clip" (OBS's file) or "note" (why none)}: set once a clip was tried
         self.replay_reads = 0         # SUMMARY banner reads for the placement (REPLAY_READS)
+        self.clips = []               # multi-kill clips (STREAK_KILLS): [{"kills", "time", "clip" or "note"}]
 
     def drop_after_match(self):
         """Delete "after the match" screenshots taken while the match was in fact still going."""
@@ -255,6 +263,7 @@ class Match:
         match.jumped_at = datetime.fromisoformat(jumps[0]) if jumps else None
         match.saved_first = {e["screen"] for e in match.events if e["event"] == "first"}
         match.replay = data.get("replay")
+        match.clips = data.get("clips") or []
         for e in match.events:
             if e["event"] == "page":
                 match.page_saves[e["screen"]] = match.page_saves.get(e["screen"], 0) + 1
@@ -280,6 +289,8 @@ class Match:
         log = {"started": self.started.isoformat(timespec="seconds"), "finished": self.finished, "events": self.events}
         if self.replay:
             log["replay"] = self.replay
+        if self.clips:
+            log["clips"] = self.clips
         with open(tmp, "w") as f:
             json.dump(log, f, indent=2)
         os.replace(tmp, self.folder / "match.json")
@@ -322,7 +333,11 @@ class Tracker:
         self.stats_saved_at = None    # when the last one written was taken
         self.stats_left_at = None     # when the stats screen was last left (STATS_GONE_GRACE)
         self.last_unknown = None      # last unrecognised frame kept between matches
-        self.replay_wait = None       # (match, OBS's last clip before the ask, give up at, last look): the clip's file isn't there yet
+        self.replay_wait = None       # (match, OBS's last clip before the ask, give up at, last look, the dict it goes in):
+                                      # the clip's file isn't there yet
+        self.win_due = None           # (placement, when): a finish's clip waiting for the last ask's file
+        self.kill_times, self.kill_match = [], None     # this match's recent kills (STREAK_SECONDS)
+        self.streak_due = None        # (match, ask at, kills, last kill): a multi-kill's clip to ask for
 
     def policies(self, screen):
         return self.config["screens"][screen]["save"] if screen else []
@@ -330,6 +345,8 @@ class Tracker:
     def update(self, frame, when):
         if self.replay_wait:
             self.look_for_clip()
+        if not self.replay_wait:
+            self.clip_due(when)
         seen, scores = self.classifier.classify(frame)
         if seen in (None, "spectate") and self.map_open(frame, when):
             seen = "map"                          # the map opened while dead (no text along the bottom)
@@ -394,7 +411,8 @@ class Tracker:
             idle = self.extractor is None or self.extractor.poll() is not None
             playing = (self.match and not self.match.finished and self.match.stage == STAGES.index("in_game")
                        and self.last_seen and (when - self.last_seen).total_seconds() < 300)
-            # Matches that finished while the workbook was open in Calc go in once it's closed
+            # Matches that finished while the workbook was open in Calc go in once it's closed; after a failed
+            # write, once its back-off has passed (Sheet_Write.pending_ready)
             if Sheet_Write.pending_ready():
                 self.extract_pending = True
             # The last match of a session (gone quiet) and screenshots due for clean-up don't wait for the
@@ -760,28 +778,60 @@ class Tracker:
         m.replay_reads = REPLAY_READS             # read: no more looks
         self.tell("placement", m, placement, when)
         if not m.replay and should_save_replay(placement):
-            self.save_replay(placement, when)
+            if self.replay_wait:
+                self.win_due = (placement, when)          # (a multi-kill's file still to come: asked right after)
+            else:
+                self.save_replay(placement, when)
 
     def save_replay(self, placement, when):
         """Ask OBS to save its Replay Buffer for this finish; match.json's "replay" and the log line say how it went."""
         m = self.match
         m.replay = {"placement": placement}
+        self.ask_obs(m, m.replay, f"Placed #{placement}", when)
+
+    def kills_seen(self, kills, when):
+        """Live_Events: `kills` new kills at `when`. STREAK_KILLS of them within STREAK_SECONDS: a clip asked for
+        STREAK_AFTER s after the last kill (a kill meanwhile moves it on). The next one needs STREAK_KILLS new kills."""
+        m = self.match
+        if m is None:
+            return
+        if self.kill_match is not m:
+            self.kill_times, self.kill_match, self.streak_due = [], m, None
+        self.kill_times = [t for t in self.kill_times if (when - t).total_seconds() < STREAK_SECONDS] + [when] * kills
+        if STREAK_KILLS >= 1 and len(self.kill_times) >= STREAK_KILLS:
+            self.streak_due = (m, when + timedelta(seconds=STREAK_AFTER), len(self.kill_times), when)
+
+    def clip_due(self, when):
+        """No clip being waited for: a finish's clip held back for one, or a multi-kill's once it's time."""
+        if self.win_due:
+            placement, at = self.win_due
+            self.win_due = None
+            self.save_replay(placement, at)
+        elif self.streak_due and when >= self.streak_due[1]:
+            m, _, kills, last = self.streak_due
+            self.streak_due, self.kill_times = None, []
+            if m is self.match:
+                m.clips.append({"kills": kills, "time": last.isoformat(timespec="seconds")})
+                self.ask_obs(m, m.clips[-1], f"{kills} kills", when)
+
+    def ask_obs(self, m, record, what, when):
+        """Ask OBS to save its Replay Buffer; `record` (kept in match.json) gets the clip's path or why there's none."""
         try:
             why = self.source.save_replay()
         except OBS_ERRORS as e:                   # (a lost OBS: the main loop reconnects on its next frame)
             why = f"{e.__class__.__name__}: {e}"
         if why:
-            m.replay["note"] = why
+            record["note"] = why
             m.write()
-            print(f"[{when:%H:%M:%S}] Placed #{placement}: no replay clip ({why})")
+            print(f"[{when:%H:%M:%S}] {what}: no replay clip ({why})")
             return
         m.write()
-        print(f"[{when:%H:%M:%S}] Placed #{placement}: asked OBS to save its Replay Buffer")
-        self.replay_wait = (m, getattr(self.source, "replay_before", None), time.monotonic() + REPLAY_WAIT, 0.0)
+        print(f"[{when:%H:%M:%S}] {what}: asked OBS to save its Replay Buffer")
+        self.replay_wait = (m, getattr(self.source, "replay_before", None), time.monotonic() + REPLAY_WAIT, 0.0, record)
 
     def look_for_clip(self):
         """Every second after the ask: has OBS written the clip (its last one is a new file)? Gives up after REPLAY_WAIT s."""
-        m, before, give_up, looked = self.replay_wait
+        m, before, give_up, looked, record = self.replay_wait
         now = time.monotonic()
         if now - looked < 1.0:
             return
@@ -790,13 +840,13 @@ class Tracker:
         except OBS_ERRORS:
             path = None
         if path and path != before:
-            m.replay["clip"] = path
+            record["clip"] = path
             print(f"[{datetime.now():%H:%M:%S}] Replay clip saved -> {path}")
         elif now >= give_up:
-            m.replay["note"] = f"OBS wrote no clip within {REPLAY_WAIT} s"
-            print(f"[{datetime.now():%H:%M:%S}] Replay clip: {m.replay['note']}")
+            record["note"] = f"OBS wrote no clip within {REPLAY_WAIT} s"
+            print(f"[{datetime.now():%H:%M:%S}] Replay clip: {record['note']}")
         else:
-            self.replay_wait = (m, before, give_up, now)
+            self.replay_wait = (m, before, give_up, now, record)
             return
         m.write()
         self.replay_wait = None
@@ -960,6 +1010,8 @@ def main():
     cv2.setNumThreads(2)          # the live map shouldn't take over the CPU while you play
     tracker = Tracker(classifier, None, args.verbose, live=Match_Map.LiveMap())
     tracker.events = Live_Events.LiveEvents(Webhooks.Dispatcher(), live=tracker.live)
+    if STREAK_CLIPS:
+        tracker.events.on_kill = tracker.kills_seen
     source = tracker.source = connect_obs(settings, idle=tracker.housekeeping)
     try:
         while True:

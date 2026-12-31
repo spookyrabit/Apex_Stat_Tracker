@@ -1,7 +1,8 @@
 """Live_Events' rules on made-up counter readings (no pictures): a misread never fires, a number held long enough is
 taken quietly, each kill fires once, nothing is counted while dead / spectating, one-poll deaths are caught, the next
-match starts from zero, a Mixtape game's place fires nothing, and squads left fires on each drop."""
-import sys, tempfile, types
+match starts from zero, a Mixtape game's place fires nothing, squads left fires on each drop, and the game mode read
+is tried again until it reads."""
+import json, sys, tempfile, threading, types
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -119,7 +120,7 @@ reading = types.SimpleNamespace(active=lambda: True, uses=lambda *names: False, 
                                 wants=lambda *names: False, emit=lambda events, info: None)
 
 class Reading(L.LiveEvents):
-    def read_info(self, match):
+    def read_info(self, match, when=None):
         asked.append(match.folder.name)
         self.asked = True
 
@@ -175,4 +176,111 @@ mixtape = new_match("squads-mixtape")
 (mixtape.folder / L.INFO_FILE).write_text('{"mode": "Gun Run"}')
 read_before = reader.squads_read
 assert squads_left(mixtape, 3, 5) == [] and reader.squads_read == read_before
+
+# A legend select read that finds no mode (the shot not saved yet, an OCR miss) is tried again later, one read at a
+# time, until it reads; a Ranked win then fires its "win · Ranked" webhook (Webhooks.fits_mode, as the Dispatcher does)
+import Extract_Stats
+import Webhooks as W
+ranked_win = W.new_hook("King", "win", "http://localhost/", modes=["Ranked"], enabled=True)
+won = []
+
+def ranked_emit(events, info):
+    fired.extend(events)
+    won.extend(e["event"] for e in events if W.matches(ranked_win, e) and W.fits_mode(ranked_win, info.get("mode", "")))
+
+ranked = types.SimpleNamespace(active=lambda: True, uses=lambda *names: False, mode_rules=lambda: True,
+                               wants=lambda *names: False, emit=ranked_emit)
+reads, running, most = [], [0], [0]
+gate = threading.Event()
+
+def legend_select(folder, events):
+    running[0] += 1
+    most[0] = max(most[0], running[0])
+    gate.wait(5)
+    reads.append(folder.name)
+    running[0] -= 1
+    return {"squad": []} if len(reads) == 1 else {"mode": "Ranked", "squad": []}
+
+Extract_Stats.read_legend_select = legend_select
+events = L.LiveEvents(ranked, reader)
+match = new_match("retry")
+
+def wait_read():
+    gate.set()
+    events.reading.join(5)
+    gate.clear()
+
+play(match, 3)                                   # the match starts: the first read, still running for these polls
+assert running[0] == 1 and reads == [], (running, reads)
+wait_read()
+assert reads == ["retry"] and "mode" not in events.info and not events.asked
+play(match, L.INFO_RETRY_SECONDS - 5)            # no mode: not asked again straight away
+assert reads == ["retry"] and events.reading is not None
+play(match, 6)
+wait_read()
+play(match, 1)
+assert reads == ["retry", "retry"] and events.info.get("mode") == "Ranked" and events.asked, (reads, events.info)
+assert most[0] == 1
+assert json.loads((match.folder / L.INFO_FILE).read_text())["mode"] == "Ranked"
+play(match, L.INFO_RETRY_SECONDS * 3)            # read: never again
+assert reads == ["retry", "retry"], reads
+match.finished = True
+stats_screen(match, 1)
+assert won == ["win"], won
+
+# a mode that never reads: INFO_TRIES reads and no more; the stats screen takes it from QUICK_STATS when it's there
+assert L.QUICK_STATS == Extract_Stats.QUICK_STATS
+Extract_Stats.read_legend_select = lambda folder, events: reads.append(folder.name) or None
+events, reads[:], won[:] = L.LiveEvents(ranked, reader), [], []
+match = new_match("never")
+for _ in range(L.INFO_TRIES + 2):
+    play(match, L.INFO_RETRY_SECONDS + 1)
+    events.reading.join(5)
+assert reads == ["never"] * L.INFO_TRIES and events.asked, reads
+(match.folder / L.QUICK_STATS).write_text(json.dumps({"mode": "Ranked", "quick": True}))
+match.finished = True
+events.asked = False                             # (as after a restart: read again, tries left to none)
+stats_screen(match, 1)
+assert won == ["win"] and reads == ["never"] * L.INFO_TRIES and events.info["mode"] == "Ranked", (won, reads)
+
+# a read still running on the stats screen: the win waits for it (up to INFO_WAIT_SECONDS), then fires once
+Extract_Stats.read_legend_select = legend_select
+events, reads[:], won[:] = L.LiveEvents(ranked, reader), [None], []
+match = new_match("late")
+play(match, 1)
+match.finished = True
+assert stats_screen(match, 1) == ["match_end"] and events.held, fired
+wait_read()
+assert stats_screen(match, 1) == ["placement", "win"] and won == ["win"], (fired, won)
+# ... also when the stats screen is gone by the time the read is done
+events, reads[:], won[:] = L.LiveEvents(ranked, reader), [None], []
+match = new_match("left")
+play(match, 1)
+match.finished = True
+stats_screen(match, 1)
+wait_read()
+assert play(match, 1, "lobby") == ["placement", "win"] and won == ["win"], (fired, won)
+# ... and with no answer in time, it goes without the mode (no Ranked webhook)
+events, reads[:], won[:] = L.LiveEvents(ranked, reader), [None], []
+match = new_match("slow")
+play(match, 1)
+match.finished = True
+stats_screen(match, 1)
+clock[0] += timedelta(seconds=L.INFO_WAIT_SECONDS - 1)
+assert stats_screen(match, 1) == [] and events.held
+clock[0] += timedelta(seconds=1)
+assert stats_screen(match, 1) == ["placement", "win"] and won == [], (fired, won)
+wait_read()
+
+# multi-kill clips (Stat_Capture.STREAK_CLIPS): told each moment's kills, also with no webhook switched on
+told = []
+off = types.SimpleNamespace(active=lambda: False, uses=lambda *names: False, mode_rules=lambda: False,
+                            wants=lambda *names: False, emit=lambda events, info: fired.extend(events))
+events = L.LiveEvents(off, reader)
+match = new_match("streak")
+assert play(match, 2, kills=0) == [] and not (match.folder / L.STATE_FILE).exists()     # (nothing wanted: nothing done)
+events.on_kill = lambda kills, when: told.append((kills, when))
+play(match, 2, kills=0)
+play(match, 3, kills=2)
+assert [k for k, _ in told] == [2], told
 print("ok")

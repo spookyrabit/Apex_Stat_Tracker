@@ -21,8 +21,7 @@ kept = [(f, p) for f, p in kept if p]
 worth = [(f, p) for f, p in kept if S.should_save_replay(p)][:EACH]
 not_worth = [(f, p) for f, p in kept if not S.should_save_replay(p)][:EACH]
 if not (worth and not_worth):
-    print("skipped: no kept stats screen with a placement in Captures/")
-    sys.exit(0)
+    _helpers.skip("no kept stats screen with a placement in Captures/")
 os.nice(15)
 for folder, placement in worth + not_worth:
     read = E.banner_placement(cv2.imread(str(folder / "summary.jpg")))

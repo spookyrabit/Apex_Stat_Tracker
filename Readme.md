@@ -35,14 +35,18 @@ Extract_Stats.py ── reads the screenshots ─► stats.json
    The OBS source must be named **Capture Card** (or set `{"source": "..."}` in `obs_settings.json`).
 3. LibreOffice is the snap at `/snap/bin/libreoffice`. Background jobs use their own profile in
    `Captures/.libreoffice_profile`, so they never touch your normal LibreOffice.
-4. In `Extract_Stats.py`: `PLAYER_NAME = "Spookyrabit"` (your tag) and `FRIENDS = {"tag": "Lobster"}` for
-   the Friends column.
+4. Your gamertag and friends go in `player.json` beside the scripts (not in git, so friends' tags never get committed):
+   `{"gamertag": "YourTag", "friends": {"tag": "Lobster"}}` (`friends`: tag -> what goes in the Friends column, or a
+   list of tags). No file: the gamertag in `Extract_Stats.py`'s `PLAYER_DEFAULTS` and no friends.
 5. Game settings: minimap rotation **off**, default HUD scale, 1080p output from OBS.
 6. Optional, clips of your wins: in OBS turn on the **Replay Buffer** (Settings → Output → Replay Buffer: Enable, a
    maximum time of 60-120 s; then Start Replay Buffer in the controls dock). When the stats screen's banner shows a win
    (CHAMPIONS / VICTORY) or a finish up to `REPLAY_TOP` (`Stat_Capture.py`, 3; 1 = wins only, 0 = never), the capture
    asks OBS to save the buffer: the clip lands in OBS's recording folder, its path is in `Captures/capture.log` and in
    the match's `match.json` (`"replay"`). Buffer not running: one log line (`no replay clip`), nothing else.
+   Multi-kills too (off by default): with `STREAK_CLIPS = True` in `Stat_Capture.py`, `STREAK_KILLS` (3) kills within
+   `STREAK_SECONDS` (20 s) ask for a clip `STREAK_AFTER` (5) s after the last kill, so the buffer holds the whole fight;
+   each goes into `match.json`'s `"clips"` list, and the Latest Match tab lists a match's saved clips.
 
 ## Running
 
@@ -98,7 +102,7 @@ teammates their distance from you and the share of the time they were within 50 
 numbers, each trail matched to its Squad Stats row by the squad panel name - or, the panel's name not read ("Teammate
 (green)"), the one trail left for the one teammate left: 725 of 847 teammate rows), plus a breakdown by player, you /
 friends / randoms, played with, legend, squad, map, POI, own death zone, distance from you... (hide groups under N games). Spellings of one tag (the end card cuts names off,
-OCR slips letters) are merged with `Extract_Stats.name_similarity`; friends come from `FRIENDS`. *Charts* (matplotlib, drawn
+OCR slips letters) are merged with `Extract_Stats.name_similarity`; friends come from `player.json`. *Charts* (matplotlib, drawn
 only while the tab is open; point at a bar or line for its numbers): **Skill distribution** - the games in groups of one measure,
 one small chart per stat (pick them under Show: games, damage, placement, kills, knocks, assists, squad kills, top 5, wins,
 survival, revives, share of squad damage, RP, skill, kill participation, on foot, squad spread, time near a teammate,
@@ -258,7 +262,9 @@ typed in yourself is skipped (same placement + damage within 10 min).
 Written by headless LibreOffice after every match. **Never while the file is open in Calc**: the match
 waits (`Captures/.sheet_pending`) and goes in within a minute of closing it. "Open" means Calc's `.~lock.<book>#` file; one
 left behind by a crashed or killed Calc (no soffice process running, lock older than `STALE_LOCK_AGE`, 10 min) is logged and
-removed, so it never blocks the writes for good. Matches you typed in by hand
+removed, so it never blocks the writes for good. A write that fails (LibreOffice missing, macro error, a job stuck
+past 5 min, whose headless LibreOffice is then stopped) is tried again after 1, 5 and 15 min, then hourly, and its error
+is logged once. Matches you typed in by hand
 are recognised (same placement + damage within 10 min) and skipped. Tabs: Past Games, Squad Stats,
 Ranked RP Info (the RP formulas use it), Ring Info, Legend Classes.
 
@@ -312,7 +318,7 @@ neither waits for the next match:
 | File | |
 |---|---|
 | `stats.json` | everything read (summary cards, legend select, dropship, location: landing, death, squad_out, players_out, contested + evidence, rings, scans) |
-| `match.json` | timeline of every screen seen; `replay`: the placement that asked OBS for a clip and the clip's path (`clip`), or why there is none (`note`) |
+| `match.json` | timeline of every screen seen; `replay`: the placement that asked OBS for a clip and the clip's path (`clip`), or why there is none (`note`); `clips`: multi-kill clips (`kills`, `time` of the last kill, `clip` or `note`) |
 | `trails.json` | players (name, colour, points with time/x/y), spectated (the paths of the players you watched from another squad - after yours was out, or mid-match: points), rings, scans, items, dropship line, landing, death, downs, POIs - in map-picture pixels |
 | `match_paths.svg` | vector version, layers: map (without its icons), rings, scans, items (Care Packages, Evo Harvesters, Replicators, Respawn Beacons, Ring Consoles: one group each, hover for when first seen), dropship, events, players, pois |
 | `match_map.jpg` | the final picture |

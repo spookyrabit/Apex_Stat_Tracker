@@ -19,8 +19,7 @@ import Webhooks as W
 RANKED, TRIOS, WILDCARD, GUN_RUN = "2026-12-27_05-11-27", "2026-11-05_20-55-42", "2026-12-27_05-32-51", "2026-12-27_05-23-05"
 folders = {m: _helpers.captures_folder() / m for m in (RANKED, TRIOS, WILDCARD, GUN_RUN)}
 if not all((f / "match.json").is_file() and (f / "stats.json").is_file() for f in folders.values()):
-    print("skipped: those real matches aren't kept in Captures/")
-    sys.exit(0)
+    _helpers.skip("those real matches aren't kept in Captures/")
 
 assert W.GAME_MODES == tuple(E.MODES), "the webhook modes are the ones Extract_Stats reads"
 assert set(W.MIXTAPE_MODES) == set(E.KNOWN_MODES) - set(E.MODES)
@@ -30,6 +29,8 @@ class Now:                       # the read_info thread, run where it's started:
         self.target = target
     def start(self):
         self.target()
+    def is_alive(self):
+        return False
 
 L.threading = types.SimpleNamespace(Thread=Now)
 

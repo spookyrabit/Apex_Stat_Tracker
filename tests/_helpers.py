@@ -4,6 +4,12 @@ import subprocess, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+SKIP_EXIT = 77          # a test's exit code for "skipped" (run_all.py counts it apart from passes and fails)
+
+def skip(reason):
+    """End the calling test as skipped: it needs real kept data that isn't here (prints "skipped: <reason>")."""
+    print("skipped:", reason)
+    sys.exit(SKIP_EXIT)
 
 def main_folder():
     """The repo's main folder: where the .venv and the kept data (Captures/) are; a worktree's own folder has neither."""

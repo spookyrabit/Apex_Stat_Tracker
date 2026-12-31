@@ -26,8 +26,7 @@ SEEN = {"2026-11-05_20-55-42": (1, 1), "2026-11-05_23-30-49": (0, 0), "2026-11-0
 
 kept = [f for f in (_helpers.captures_folder() / m for m in SEEN) if (f / "squad").is_dir() and (f / "full").is_dir()]
 if not kept:
-    print("skipped: none of the full games is kept in Captures/")
-    sys.exit(0)
+    _helpers.skip("none of the full games is kept in Captures/")
 os.nice(15)
 cv2.setNumThreads(2)
 got = []

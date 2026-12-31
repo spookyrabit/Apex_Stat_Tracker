@@ -4,7 +4,7 @@ Apex Stat Tracker: Python scripts that record Apex Legends stats from an OBS cap
 Tests: `python3 tests/run_all.py`. Tests → TEST_REFERENCE.md
 
 ## Find by feature
-- Screen capture (OBS, saves stat screenshots, Replay Buffer clip on a win) → Stat_Capture.py, Screen_Detection.py, restart_capture.sh
+- Screen capture (OBS, saves stat screenshots, Replay Buffer clip on a win or a multi-kill) → Stat_Capture.py, Screen_Detection.py, restart_capture.sh
 - Screen references / detection templates → Build_References.py, Screen_References/
 - Reading stats → Extract_Stats.py, Legend_Icons.py, Check_Reads.py
 - Workbook (.ods) writing → Sheet_Write.py, Calc_Macro.py, Seasons.py, Past_Seasons.py
@@ -18,10 +18,10 @@ Tests: `python3 tests/run_all.py`. Tests → TEST_REFERENCE.md
 ## Root (Python, run with .venv/bin/python)
 | File | What it does |
 |---|---|
-| Stat_Capture.py | Background capture from OBS (or `--video`): saves stat screenshots and minimap crops to Captures/<match>/; a win / top-3 finish asks OBS to save its Replay Buffer (`should_save_replay`, `Tracker.watch_replay`) |
+| Stat_Capture.py | Background capture from OBS (or `--video`): saves stat screenshots and minimap crops to Captures/<match>/; a win / top-3 finish asks OBS to save its Replay Buffer (`should_save_replay`, `Tracker.watch_replay`), a multi-kill too when `STREAK_CLIPS` is on (`Tracker.kills_seen`) |
 | Screen_Detection.py | Which Apex screen is showing (`ScreenClassifier`, reads Screen_References/screens.json) |
 | Build_References.py | Cuts reference crops from full screenshots for Screen_Detection |
-| Extract_Stats.py | Reads stats from each match's screenshots into stats.json and Sheet Rows.csv; `banner_placement` (quick placement read for the live capture) |
+| Extract_Stats.py | Reads stats from each match's screenshots into stats.json and Sheet Rows.csv; `banner_placement` (quick placement read for the live capture); your gamertag and friends from player.json (git-ignored, `load_player`, `is_me`) |
 | Check_Reads.py | Regression check: re-reads every summary.jpg and lists reads that changed |
 | Legend_Icons.py | Legend per player from squad-panel portraits (fallback) |
 | Screen_Notes.py | Draws the readers' measurements on a match's screenshots (Latest Match tab) |
@@ -32,7 +32,7 @@ Tests: `python3 tests/run_all.py`. Tests → TEST_REFERENCE.md
 | Heatmap.py | All-games heatmap and ring layers per map (Maps/<Map>/layer_*.png) |
 | Ring_Predict.py | Predicts endgame ring location from rings seen and past games |
 | Movement.py | Movement stats (glide, distance, squad spread) from trails.json |
-| Sheet_Write.py | Writes finished matches into the season .ods workbook via headless LibreOffice; `open_in_calc` (lock file, stale ones removed) |
+| Sheet_Write.py | Writes finished matches into the season .ods workbook via headless LibreOffice; `open_in_calc` (lock file, stale ones removed); `run_job` one job at a time across processes (`job_lock`, Captures/.calc_job.lock), a stuck LibreOffice killed; failed writes retried on a back-off (`note_failure`, `RETRY_AFTER`) |
 | Calc_Macro.py | Python macro run inside LibreOffice; does the workbook edits (`run_job`) |
 | Seasons.py | Season of a match and its workbook (`SEASON_STARTS`); `start_warning` (old newest season, `SEASON_WARN_DAYS`) |
 | Past_Seasons.py | Google Sheets exports (Past_Seasons/*.xlsx) → Past_Seasons/past_games.csv |
