@@ -29,6 +29,8 @@ class Now:                       # the read_info thread, run where it's started:
         self.target = target
     def start(self):
         self.target()
+    def is_alive(self):
+        return False
 
 L.threading = types.SimpleNamespace(Thread=Now)
 

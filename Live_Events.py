@@ -21,6 +21,13 @@ from Screen_Detection import REFERENCES_FOLDER, crop
 
 STATE_FILE = "live_events.json"
 INFO_FILE = "live_info.json"      # {legend} {mode} {map} as read off legend select, kept for a restart mid-match
+QUICK_STATS = "stats_quick.json"  # (Extract_Stats.QUICK_STATS) the match's first read, with its mode, once it's over
+# The legend select read (on the side, one at a time): at the match's start, again every INFO_RETRY_SECONDS while the
+# mode is still unknown (the shots not saved yet, an OCR miss), at most INFO_TRIES times; on the stats screen the mode
+# is taken from QUICK_STATS when it's there. A place / win waits up to INFO_WAIT_SECONDS for a read still running
+INFO_TRIES = 3
+INFO_RETRY_SECONDS = 20
+INFO_WAIT_SECONDS = 10
 SAMPLE_SECONDS = 1.0
 # Boxes are [x1, y1, x2, y2] in 1920x1080 pixels
 COUNTER_ROW = (1440, 90, 1860, 126)
@@ -131,6 +138,8 @@ class LiveEvents:
         self.folder = None
         self.state = None
         self.info = {}
+        self.reading = None           # the legend select read's thread (one at a time, also across matches)
+        self.held = None              # (events, when): a place waiting for the mode read (release)
         self.broken = set()
 
     def active(self):
@@ -142,12 +151,15 @@ class LiveEvents:
         """The match's state (read back after a restart)."""
         if match.folder == self.folder:
             return
+        if self.folder is not None:
+            self.release(None)                 # (a place still waiting for the last match's mode: sent as it is)
         self.folder = match.folder
         try:
             self.info = json.loads((match.folder / INFO_FILE).read_text())
         except (OSError, ValueError):
             self.info = {}
-        self.asked = bool(self.info)          # legend select already read for this match?
+        self.asked = "mode" in self.info      # no more legend select reads: the mode is known (or tries ran out)
+        self.tries, self.last_try, self.held = 0, None, None
         self.candidate, self.confirm, self.last_sample = {}, False, None
         self.far = {}                # counter -> (a value too far on to fire, reads running)
         self.knock_seen = self.alive_since = None
@@ -189,6 +201,8 @@ class LiveEvents:
 
     def look(self, grab, when, screen, match):
         """Every poll. `grab()` gives the full-size frame (only asked for once a second)."""
+        if self.held:
+            self.release(when)                 # (also once the stats screen is gone)
         if match is None or match.finished or not self.active():
             return
         self.open(match, when)
@@ -196,7 +210,7 @@ class LiveEvents:
             self.emit([{"event": "match_start"}])
         # (also after a restart that came before the read was done, or a webhook that wants it added mid-match)
         if not self.asked and "match_start" in self.state["fired"]:
-            self.read_info(match)
+            self.read_info(match, when)
         if match.jumped_at is None and screen != "in_game":
             return
         # (the last death is often on screen for one poll only before the stats screen: looked at straight away)
@@ -280,8 +294,12 @@ class LiveEvents:
         if match.jumped_at is None or not self.active():
             return
         self.open(match, when)
+        if not self.asked:
+            self.quick_mode(match)
+            self.read_info(match)              # (a try left: once more, straight away)
         if self.once("match_end"):
             self.emit([{"event": "match_end"}])
+        self.release(when)
 
     def placement(self, match, place, when):
         if place is None or match.jumped_at is None or not self.active():
@@ -291,14 +309,46 @@ class LiveEvents:
             events = [{"event": "placement", "placement": place}]
             if place == 1:
                 events.append({"event": "win", "placement": 1})
-            self.emit(events)
+            if self.busy() and "mode" not in self.info:
+                self.held = (events, when)     # (a "win · Ranked" needs the mode: sent once the read is done)
+            else:
+                self.emit(events)
 
-    def read_info(self, match):
-        """{legend} and {mode} from the legend select shots, read on the side (OCR, a second or two). Until it's done
-        the mode is unknown: Ranked webhooks don't fire, "Not Ranked" ones do (Webhooks.fits_mode)."""
-        if not (self.dispatcher.uses("legend", "mode", "map") or self.dispatcher.mode_rules()):
+    def release(self, when):
+        """The place held for a read: sent once the read is done, or after INFO_WAIT_SECONDS (`when` None: now)."""
+        if not self.held or (when is not None and self.busy()
+                             and (when - self.held[1]).total_seconds() < INFO_WAIT_SECONDS):
             return
-        self.asked = True
+        events, self.held = self.held[0], None
+        self.emit(events)
+
+    def busy(self):
+        return self.reading is not None and self.reading.is_alive()
+
+    def quick_mode(self, match):
+        """The mode from the match's first read (QUICK_STATS), if it's there yet."""
+        try:
+            mode = json.loads((match.folder / QUICK_STATS).read_text()).get("mode")
+        except (OSError, ValueError, AttributeError):
+            return
+        if mode and not self.busy():           # (a read still running writes the file too)
+            self.info["mode"] = mode
+            (match.folder / INFO_FILE).write_text(json.dumps(self.info))
+            self.asked = True
+
+    def read_info(self, match, when=None):
+        """{legend} and {mode} from the legend select shots, read on the side (OCR, a second or two), one read at a
+        time, again until the mode reads (INFO_TRIES). Until then the mode is unknown: Ranked webhooks don't fire,
+        "Not Ranked" ones do (Webhooks.fits_mode). `when` None: no wait since the last try."""
+        if "mode" in self.info or self.tries >= INFO_TRIES:
+            self.asked = not self.busy()       # (the last read's answer is still to come)
+            return
+        if self.busy() or not (self.dispatcher.uses("legend", "mode", "map") or self.dispatcher.mode_rules()):
+            return
+        if when is not None and self.last_try is not None \
+                and (when - self.last_try).total_seconds() < INFO_RETRY_SECONDS:
+            return
+        self.tries, self.last_try = self.tries + 1, when
         info, folder, events = self.info, match.folder, list(match.events)
 
         def read():
@@ -313,4 +363,5 @@ class LiveEvents:
             except Exception as e:
                 print(f"Webhooks: legend / mode not read ({e.__class__.__name__}: {e})")
 
-        threading.Thread(target=read, daemon=True, name="webhook-info").start()
+        self.reading = threading.Thread(target=read, daemon=True, name="webhook-info")
+        self.reading.start()
