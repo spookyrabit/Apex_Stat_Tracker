@@ -132,4 +132,16 @@ play(match, 3)
 assert asked == ["read", "read"] and events.info == {"mode": "Ranked"}, (asked, events.info)
 play(new_match("next"), 3)                                         # nothing carried into the next match
 assert asked[-1] == "next" and events.info == {}, (asked, events.info)
+
+# multi-kill clips (Stat_Capture.STREAK_CLIPS): told each moment's kills, also with no webhook switched on
+told = []
+off = types.SimpleNamespace(active=lambda: False, uses=lambda *names: False, mode_rules=lambda: False,
+                            emit=lambda events, info: fired.extend(events))
+events = L.LiveEvents(off, reader)
+match = new_match("streak")
+assert play(match, 2, kills=0) == [] and not (match.folder / L.STATE_FILE).exists()     # (nothing wanted: nothing done)
+events.on_kill = lambda kills, when: told.append((kills, when))
+play(match, 2, kills=0)
+play(match, 3, kills=2)
+assert [k for k, _ in told] == [2], told
 print("ok")
