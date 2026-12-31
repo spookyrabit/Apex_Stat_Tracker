@@ -138,6 +138,8 @@ class LiveEvents:
         self.folder = None
         self.state = None
         self.info = {}
+        self.reading = None           # the legend select read's thread (one at a time, also across matches)
+        self.held = None              # (events, when): a place waiting for the mode read (release)
         self.broken = set()
 
     def active(self):
@@ -157,7 +159,7 @@ class LiveEvents:
         except (OSError, ValueError):
             self.info = {}
         self.asked = "mode" in self.info      # no more legend select reads: the mode is known (or tries ran out)
-        self.tries, self.last_try, self.reading, self.held = 0, None, None, None
+        self.tries, self.last_try, self.held = 0, None, None
         self.candidate, self.confirm, self.last_sample = {}, False, None
         self.far = {}                # counter -> (a value too far on to fire, reads running)
         self.knock_seen = self.alive_since = None
@@ -199,6 +201,8 @@ class LiveEvents:
 
     def look(self, grab, when, screen, match):
         """Every poll. `grab()` gives the full-size frame (only asked for once a second)."""
+        if self.held:
+            self.release(when)                 # (also once the stats screen is gone)
         if match is None or match.finished or not self.active():
             return
         self.open(match, when)

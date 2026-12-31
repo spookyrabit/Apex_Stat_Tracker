@@ -208,6 +208,14 @@ match.finished = True
 assert stats_screen(match, 1) == ["match_end"] and events.held, fired
 wait_read()
 assert stats_screen(match, 1) == ["placement", "win"] and won == ["win"], (fired, won)
+# ... also when the stats screen is gone by the time the read is done
+events, reads[:], won[:] = L.LiveEvents(ranked, reader), [None], []
+match = new_match("left")
+play(match, 1)
+match.finished = True
+stats_screen(match, 1)
+wait_read()
+assert play(match, 1, "lobby") == ["placement", "win"] and won == ["win"], (fired, won)
 # ... and with no answer in time, it goes without the mode (no Ranked webhook)
 events, reads[:], won[:] = L.LiveEvents(ranked, reader), [None], []
 match = new_match("slow")
