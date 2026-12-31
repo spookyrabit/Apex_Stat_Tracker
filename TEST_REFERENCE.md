@@ -1,6 +1,6 @@
 # Test reference
 
-Runner: `tests/run_all.py` (the one runner). `python3 tests/run_all.py` prints "X Tests Pass X Fail" and failed names; `python3 tests/run_all.py <part>` shows one test's full output; log in tests/last_run.log. Each test is `tests/NN_name.test.py`, a script: exit 0 = pass. Shared helper `tests/_helpers.py` (`need_cv2`: re-runs a test under the .venv python when this python has no cv2; `captures_folder` / `kept_matches`: the real kept data in Captures/, the main folder's when run from a worktree).
+Runner: `tests/run_all.py` (the one runner). `python3 tests/run_all.py` prints "X Tests Pass X Fail X Skipped" and the failed and skipped names (skips don't fail the run); `python3 tests/run_all.py <part>` shows one test's full output; log in tests/last_run.log. Each test is `tests/NN_name.test.py`, a script: exit 0 = pass, exit 77 = skipped. Shared helper `tests/_helpers.py` (`skip`: ends a test as skipped (exit 77) when the real kept data it needs isn't there; `need_cv2`: re-runs a test under the .venv python when this python has no cv2; `captures_folder` / `kept_matches`: the real kept data in Captures/, the main folder's when run from a worktree).
 
 | Test | What it checks |
 |---|---|
