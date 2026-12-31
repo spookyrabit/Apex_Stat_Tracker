@@ -4,7 +4,7 @@ gives numbers for every match on a map with a scale, and they fit the map: glide
 between squadmates at most the map's diagonal, distances on foot and seconds not negative, shares between 0 and 1;
 ship_time is None or 0..SHIP_MOST s. for_matches then returns every one of them with the same numbers, and again from
 its cache (pointed at a temp folder: the real Captures/.notes/movement.json isn't touched). Skips with no kept trails."""
-import json, math, shutil, sys, tempfile
+import atexit, json, math, shutil, sys, tempfile
 from pathlib import Path
 
 import _helpers
@@ -21,6 +21,7 @@ captures = _helpers.captures_folder()
 M.CAPTURES = captures
 M.MAPS = captures.parent / "Maps"                   # the learned px_per_m (info.json) lives beside the real data
 tmp = Path(tempfile.mkdtemp())
+atexit.register(shutil.rmtree, tmp, True)           # gone on a failed check too
 M.CACHE = tmp / "movement.json"
 
 
@@ -76,5 +77,4 @@ again = M.for_matches(names)                        # every one from the cache n
 assert again == direct, [n for n in names if again[n] != direct[n]]
 cached = json.loads(M.CACHE.read_text())
 assert cached["version"] == M.VERSION and set(names) <= set(cached), sorted(set(names) - set(cached))
-shutil.rmtree(tmp, ignore_errors=True)
 print(f"ok: {len(folders)} matches ({scaled} on a map with a scale), cache round-trips")
