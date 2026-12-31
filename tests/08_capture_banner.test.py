@@ -9,7 +9,6 @@ sys.path.insert(0, str(ROOT))
 _helpers.need_cv2(__file__)
 import Control_Panel as C
 import Capture_Tab   # CaptureWatch looks these up where it lives
-import Capture_Tab   # CaptureWatch looks these up where it lives
 
 # The markers are what Stat_Capture.py prints
 source = (ROOT / "Stat_Capture.py").read_text()
