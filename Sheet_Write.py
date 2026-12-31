@@ -19,6 +19,8 @@ Usage:
     python Sheet_Write.py --new-season   # make the newest season's workbook now (else the first match does)
 """
 import argparse
+import contextlib
+import fcntl
 import json
 import shutil
 import subprocess
@@ -41,6 +43,9 @@ CAPTURES_FOLDER = HERE / "Captures"
 PENDING_FLAG = CAPTURES_FOLDER / ".sheet_pending"   # matches waiting for a workbook to be closed (their names inside)
 JOB_FILE = CAPTURES_FOLDER / ".calc_job.json"
 RESULT_FILE = CAPTURES_FOLDER / ".calc_result.json"
+# Only one job at a time: the capture's Extract_Stats.py and the window (Sheet_Write.py --update, the Capture tab's
+# buttons) share JOB_FILE, RESULT_FILE and PROFILE, so a second job waits for the first (flock on this file)
+JOB_LOCK = CAPTURES_FOLDER / ".calc_job.lock"
 LOG_FILE = CAPTURES_FOLDER / "libreoffice.log"
 MACRO_SOURCE = HERE / "Calc_Macro.py"
 # A private LibreOffice profile for the background jobs, so they never share (or get handed to)
@@ -48,6 +53,7 @@ MACRO_SOURCE = HERE / "Calc_Macro.py"
 PROFILE = CAPTURES_FOLDER / ".libreoffice_profile"
 MACRO_NAME = "apex_stats.py"
 JOB_TIMEOUT = 300              # seconds
+LOCK_WAIT = 2 * JOB_TIMEOUT + 60   # seconds a job waits for another one to finish (it can take 2 x JOB_TIMEOUT)
 # A Calc lock file (.~lock.<book>#) is stale, a leftover of a crashed or killed Calc, when no LibreOffice process
 # is running and it is older than this
 STALE_LOCK_AGE = 600           # seconds
@@ -143,8 +149,39 @@ def pending_ready():
         return False
     return not any(open_in_calc(HERE / name) for name in PENDING_FLAG.read_text().splitlines() if name)
 
+@contextlib.contextmanager
+def job_lock(wait=None):
+    """Hold JOB_LOCK, so only one process at a time uses JOB_FILE / RESULT_FILE / PROFILE. Waits up to `wait`
+    seconds (default LOCK_WAIT) for a job that is running, then raises TimeoutError. The lock goes with the
+    process, so a killed job never leaves it held."""
+    wait = LOCK_WAIT if wait is None else wait
+    JOB_LOCK.parent.mkdir(parents=True, exist_ok=True)
+    with open(JOB_LOCK, "a") as f:
+        deadline = time.monotonic() + wait
+        said = False
+        while True:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(f"another workbook write was still running after {wait:.0f} s; try again later")
+                if not said:
+                    print("  Waiting for another workbook write to finish…", flush=True)
+                    said = True
+                time.sleep(0.25)
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
+
 def run_job(job):
-    """Hand a job to the macro in a headless LibreOffice and wait for its result."""
+    """Hand a job to the macro in a headless LibreOffice and wait for its result. One job at a time (job_lock):
+    a second one waits for the first instead of taking over its job and result files."""
+    with job_lock():
+        return _run_job(job)
+
+def _run_job(job):
     install_macro()
     job["result"] = str(RESULT_FILE)
     job["log"] = str(LOG_FILE)
