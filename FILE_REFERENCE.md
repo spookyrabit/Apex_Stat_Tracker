@@ -12,7 +12,7 @@ Tests: `python3 tests/run_all.py`. Tests → TEST_REFERENCE.md
 - Match picture / OBS live map → Match_Map.py, Map_View.py
 - Heatmap, rings, movement → Heatmap.py, Ring_Predict.py, Movement.py
 - Window → Control_Panel.py, Panel_Common.py, one *_Tab.py per tab (Latest_Tab, Overview_Tab, Squad_Tab, Charts_Tab, Matches_Tab, Maps_Tab, Capture_Tab, Webhooks_Tab), Screen_Notes.py
-- Webhooks on kills, deaths, placement, game mode... (Gaze Director presets) → Webhooks.py, Live_Events.py, Webhooks_Tab.py, Screen_References/live__*.png; settings in webhooks.json (git-ignored, holds the token)
+- Webhooks on kills, deaths, squads left, placement, game mode... (Gaze Director presets) → Webhooks.py, Live_Events.py, Webhooks_Tab.py, Screen_References/live__*.png; settings in webhooks.json (git-ignored, holds the token)
 - Setup and usage → Readme.md, requirements.txt
 
 ## Root (Python, run with .venv/bin/python)
@@ -45,7 +45,7 @@ Tests: `python3 tests/run_all.py`. Tests → TEST_REFERENCE.md
 | Matches_Tab.py | Matches tab (`MatchesTab`, `LegendDialog`: Set legends) |
 | Maps_Tab.py | Maps tab (`MapsTab`) |
 | Capture_Tab.py | Capture tab (`CaptureTab`) and the capture-status banner (`CaptureWatch`, `capture_problem`, `waiting_for_obs`) |
-| Live_Events.py | Live events from the full frame once a second (kill/assist/damage counters, knocked, dead) plus match start / end / placement; state per match in live_events.json, legend / mode read in live_info.json |
+| Live_Events.py | Live events from the full frame once a second (kill/assist/damage counters, squads left, knocked, dead) plus match start / end / placement; state per match in live_events.json, legend / mode read in live_info.json |
 | Webhooks.py | webhooks.json, conditions, game-mode rules (`MODE_CHOICES`, `fits_mode`), placeholders, the sender thread (bounded queue, one retry), Gaze Director presets; CLI `python Webhooks.py --help` |
 | Webhooks_Tab.py | The window's Webhooks tab |
 | restart_capture.sh | (Re)starts the capture as the apex-stat-capture systemd user service; `--install` writes + enables its login unit (`--print-unit` shows it) |

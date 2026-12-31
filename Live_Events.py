@@ -3,6 +3,7 @@ What happens to you in a match, seen while it's being played, for the webhooks (
 
 Read from the full-size frame, once a second:
   - the counter row under "squads left": kills, assists, damage (each icon found, the digits right of it read)
+  - the squads left number, left of its "SQUADS LEFT" (only while a webhook wants it)
   - the red cross beside your squad panel: knocked
   - "Show Player Banner" along the bottom (death camera / watching a teammate): dead
 plus, from Stat_Capture: the match starting, the stats screen (match over) and the place on its banner.
@@ -19,6 +20,7 @@ from pathlib import Path
 import cv2
 
 from Screen_Detection import REFERENCES_FOLDER, crop
+from Webhooks import MIXTAPE_MODES
 
 STATE_FILE = "live_events.json"
 INFO_FILE = "live_info.json"      # {legend} {mode} {map} as read off legend select, kept for a restart mid-match
@@ -38,10 +40,16 @@ DEATH_BOX = (100, 1025, 520, 1080)
 # stops short of its burst, so its digits start a little further on
 COUNTERS = {"kills": (0.75, 24, 54), "assists": (0.75, 31, 67), "damage": (0.75, 29, 92)}
 TEXT_MATCH = 0.8
+# "SQUADS LEFT" (Screen_Detection's in_game anchor, a 960-wide picture: doubled), looked for in SQUADS_BOX; its number
+# is the digits from SQUADS_DIGITS[0] px left of the text's box to SQUADS_DIGITS[1] px into it. 1 to SQUADS_MOST only
+SQUADS_BOX = (1560, 36, 1760, 100)
+SQUADS_MATCH = 0.6
+SQUADS_DIGITS = (42, 2)
+SQUADS_MOST = 30
 SAME_DIGITS = 3              # this few pixels of the digits' black-and-white picture changed: same number, not read again
 # More than this in one go never fires: a misread (an assist "1" and the edge left of it read "21", "71"), or a counter
 # that was out of sight for a while. Held for RESYNC_READS reads running, it's taken as the number, quietly
-MAX_STEP = {"kills": 3, "assists": 3, "damage": 1000}
+MAX_STEP = {"kills": 3, "assists": 3, "damage": 1000, "squads_left": 5}      # (squads left: this many fewer)
 RESYNC_READS = 10
 ALIVE_AGAIN_SECONDS = 5        # in game with no death prompt this long: respawned
 UP_AGAIN_SECONDS = 3           # no red cross this long: picked up (the next knock is a new one)
@@ -54,6 +62,8 @@ class HudReader:
     def __init__(self, read_line=None):
         self.templates = {name: cv2.imread(str(REFERENCES_FOLDER / f"live__{name}.png"), cv2.IMREAD_GRAYSCALE)
                           for name in (*COUNTERS, "knocked", "death")}
+        squads = cv2.imread(str(REFERENCES_FOLDER / "in_game__squads_left.png"), cv2.IMREAD_GRAYSCALE)
+        self.templates["squads_left"] = None if squads is None else cv2.resize(squads, None, fx=2, fy=2)
         self._read_line = read_line
         self.last = {}               # counter -> (its digits in black and white, what they read)
 
@@ -101,6 +111,19 @@ class HudReader:
             if value is not None:
                 out[name] = value
         return out
+
+    def squads_left(self, frame, anew=False):
+        """The squads left number, or None (not on screen, not read). `anew`: read again even if it looks the same."""
+        frame = self.full_hd(frame)
+        score, x, y = self.find(frame, "squads_left", SQUADS_BOX)
+        if score < SQUADS_MATCH:
+            return None
+        h = self.templates["squads_left"].shape[0]
+        digits = crop(frame, (x - SQUADS_DIGITS[0], y, x + SQUADS_DIGITS[1], y + h))
+        if anew:
+            self.last.pop("squads_left", None)
+        value = self.value("squads_left", digits)
+        return value if value is not None and 1 <= value <= SQUADS_MOST else None
 
     def value(self, name, digits):
         """The number in a counter's digit crop; OCR only when the digits have changed (it's most of the work)."""
@@ -172,7 +195,7 @@ class LiveEvents:
             # mid-match) takes what's on screen as already said
             fresh = match.jumped_at is None or (when - match.jumped_at).total_seconds() < 10
             self.state = {"kills": 0 if fresh else None, "assists": 0 if fresh else None,
-                          "damage": 0 if fresh else None, "knocked": False, "dead": False,
+                          "damage": 0 if fresh else None, "squads_left": None, "knocked": False, "dead": False,
                           "fired": [] if fresh else ["match_start"], "adopt": not fresh}
 
     def write(self):
@@ -187,7 +210,7 @@ class LiveEvents:
         if self.live and self.live.last_map:
             info.setdefault("map", self.live.last_map)
         for e in events:
-            for name in ("kills", "assists", "damage"):
+            for name in ("kills", "assists", "damage", "squads_left"):
                 if name not in e and self.state.get(name) is not None:
                     e[name] = self.state[name]
         self.dispatcher.emit(events, info)
@@ -250,7 +273,13 @@ class LiveEvents:
             if (when - self.knock_seen).total_seconds() >= UP_AGAIN_SECONDS:
                 self.state["knocked"] = False
         if screen == "in_game" and not dead and not self.state["dead"]:       # (not a teammate's numbers)
-            events += self.count(self.reader.counters(frame, anew={*self.candidate, *self.far}))
+            anew = {*self.candidate, *self.far}
+            read = self.reader.counters(frame, anew=anew)
+            if self.wants_squads():
+                squads = self.reader.squads_left(frame, anew="squads_left" in anew)
+                if squads is not None:
+                    read["squads_left"] = squads
+            events += self.count(read)
         if json.dumps(self.state) != before:
             self.write()
         self.emit(events)
@@ -258,22 +287,29 @@ class LiveEvents:
         if kills and self.on_kill:
             self.on_kill(kills, when)
 
+    def wants_squads(self):
+        """Squads left is read only for a webhook that wants it, and not in Mixtape (it has no squads left)."""
+        return (self.dispatcher.wants("squads_left") or self.dispatcher.uses("squads_left")) \
+            and self.info.get("mode") not in MIXTAPE_MODES
+
     def count(self, read):
-        """A counter's new value counts once two frames running read it (the second is grabbed straight away)."""
+        """A counter's new value counts once two frames running read it (the second is grabbed straight away).
+        Squads left counts down: one "squads_left" event each time it drops."""
         events = []
         for name, value in read.items():
-            old = self.state[name]
-            if old is not None and value - old > MAX_STEP[name]:
+            old = self.state.get(name)
+            down = -1 if name == "squads_left" else 1
+            if old is not None and (value - old) * down > MAX_STEP[name]:
                 self.candidate.pop(name, None)
                 before, reads = self.far.get(name, (value, 0))
-                reads = reads + 1 if 0 <= value - before <= MAX_STEP[name] else 1
+                reads = reads + 1 if 0 <= (value - before) * down <= MAX_STEP[name] else 1
                 self.far[name] = (value, reads)
                 if reads >= RESYNC_READS:
                     del self.far[name]
                     self.state[name] = value
                 continue
             self.far.pop(name, None)
-            if old is not None and value <= old:
+            if old is not None and (value - old) * down <= 0:
                 self.candidate.pop(name, None)
                 continue
             if self.candidate.get(name) != value:
@@ -284,7 +320,9 @@ class LiveEvents:
             self.state[name] = value
             if old is None:
                 continue
-            if name == "damage":
+            if name == "squads_left":
+                events.append({"event": "squads_left", "squads_left": value, "old": old})
+            elif name == "damage":
                 events.append({"event": "damage", "damage": value, "old": old})
             else:
                 event = name[:-1]             # "kills" -> "kill": one each, so none is skipped
